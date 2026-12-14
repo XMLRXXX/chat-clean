@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>对话JSON清洗 · ChatClean</title>
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/FileSaver.min.js"></script>
+<style>
+  :root{
+    --bg:#070a10; --surface:#0f151f; --surface-2:#121a26; --line:#1d2736;
+    --text:#e7eef8; --muted:#7d8ca2; --accent:#34d399; --accent-2:#0d9488;
+    --accent-ink:#032019; --danger:#f87171;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",Roboto,sans-serif}
+  body{
+    min-height:100vh;color:var(--text);line-height:1.6;-webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(900px 520px at 15% -8%,rgba(52,211,153,.10),transparent 62%),
+      radial-gradient(760px 460px at 88% 0%,rgba(56,189,248,.08),transparent 62%),
+      var(--bg);
+    padding:0 22px 80px;
+  }
+  .appbar{display:flex;align-items:center;justify-content:space-between;
+    max-width:1080px;margin:0 auto;padding:18px 4px 14px}
+  .brand{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:700}
+  .mark{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;
+    background:linear-gradient(135deg,var(--accent),#38bdf8);color:#04221b}
+  .brand .en{font-size:11px;font-weight:600;color:var(--muted);letter-spacing:1.2px;text-transform:uppercase}
+  .meta{display:flex;gap:8px}
+  .pill{font-size:11px;color:var(--muted);border:1px solid var(--line);background:rgba(255,255,255,.02);
+    padding:5px 10px;border-radius:999px}
+  .pill.dot::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;
+    background:#22c55e;margin-right:6px;box-shadow:0 0 8px #22c55e}
+
+  .wrap{max-width:1080px;margin:0 auto;display:grid;grid-template-columns:1.15fr .85fr;gap:18px;align-items:start}
+  @media(max-width:860px){.wrap{grid-template-columns:1fr}}
+
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:18px;padding:24px;
+    box-shadow:0 24px 60px -40px #000}
+  h1{font-size:19px;font-weight:700;letter-spacing:.2px;margin-bottom:6px}
+  .sub{font-size:13px;color:var(--muted);margin-bottom:20px}
+
+  .drop{border:1.5px dashed #24334a;border-radius:14px;padding:28px 20px;text-align:center;
+    cursor:pointer;transition:.18s;background:rgba(255,255,255,.015)}
+  .drop:hover,.drop.over{border-color:var(--accent);background:rgba(52,211,153,.06)}
+  .drop .ico{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;margin:0 auto 12px;
+    background:#0d141d;border:1px solid var(--line)}
+  .drop .ico svg{width:22px;height:22px;stroke:var(--accent);fill:none;stroke-width:1.8}
+  .drop b{font-size:14px;font-weight:650}
+  .drop p{font-size:12px;color:var(--muted);margin-top:4px}
+  .drop .file{margin-top:10px;font-size:12px;color:#8ff3c8;font-family:ui-monospace,Consolas,monospace;
+    word-break:break-all;display:none}
+
+  .opt{display:flex;align-items:flex-start;gap:10px;padding:11px 12px;border-radius:11px;
+    border:1px solid var(--line);background:#0c1219;margin-bottom:9px;cursor:pointer;transition:.15s}
+  .opt:hover{border-color:#2c4256}
+  .opt input{margin-top:3px;accent-color:var(--accent);width:15px;height:15px;flex:none}
+  .opt .t{font-size:13px;font-weight:600}
+  .opt .d{font-size:11.5px;color:var(--muted);margin-top:1px}
+
+  .rows{display:flex;gap:10px;margin:14px 0 16px}
+  .field{flex:1}
+  .field label{display:block;font-size:11px;color:#8296ad;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:6px;font-weight:600}
+  input[type=number]{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);
+    background:#0c1219;color:var(--text);font-size:14px;outline:none;font-family:inherit}
+  input[type=number]:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(52,211,153,.12)}
+
+  .go{width:100%;border:none;padding:13px;border-radius:12px;font-size:14.5px;font-weight:700;
+    cursor:pointer;font-family:inherit;color:var(--accent-ink);
+    background:linear-gradient(135deg,var(--accent),var(--accent-2));
+    box-shadow:0 12px 30px -16px rgba(52,211,153,.9);transition:.15s}
+  .go:hover{filter:brightness(1.08)}
+  .go:disabled{opacity:.4;cursor:not-allowed;box-shadow:none;filter:none}
+
+  .status{margin-top:14px;font-size:12.5px;color:var(--muted);text-align:center;min-height:20px;
+    font-family:ui-monospace,Consolas,monospace}
+
+  aside h3{font-size:13px;font-weight:650;color:#b6c4d6;margin-bottom:12px;letter-spacing:.2px}
+  aside h3::before{content:"";display:inline-block;width:3px;height:11px;border-radius:2px;
+    background:var(--accent);margin-right:8px;vertical-align:-1px}
+  .steps{list-style:none;counter-reset:s}
+  .steps li{counter-increment:s;position:relative;padding:0 0 14px 30px;font-size:12.5px;color:#9fb0c4;
+    line-height:1.7}
+  .steps li::before{content:counter(s);position:absolute;left:0;top:1px;width:19px;height:19px;
+    border-radius:50%;background:#0c1219;border:1px solid var(--line);display:grid;place-items:center;
+    font-size:10px;color:var(--accent);font-family:ui-monospace,Consolas,monospace}
+  .steps li b{color:#dbe7f5;font-weight:600}
+  .tip{margin-top:16px;padding:12px 14px;border-radius:11px;background:rgba(56,189,248,.05);
+    border:1px solid rgba(56,189,248,.16);font-size:12px;color:#9fc6d8;line-height:1.7}
+  .tip b{color:#c7e9f5}
+  .foot{max-width:1080px;margin:18px auto 0;text-align:center;font-size:11px;color:#4d5c70}
+</style>
+</head>
+<body>
+
+<header class="appbar">
+  <div class="brand">
+    <span class="mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M7 8h10M7 12h7M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg></span>
+    <span>对话JSON清洗</span><span class="en">ChatClean</span>
+  </div>
+  <div class="meta"><span class="pill dot">离线运行</span><span class="pill">v1.0.0</span></div>
+</header>
+
+<div class="wrap">
+  <section class="card">
+    <h1>把导出的对话 JSON 洗成干净的 txt</h1>
+    <p class="sub">只留「我」和「AI」的正文，丢掉思考过程、TIP、安全提示和重复段落，按字数切块打包成 ZIP。</p>
+
+    <div class="drop" id="drop">
+      <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 16V4M8 8l4-4 4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div>
+      <b>点击选择 JSON 文件</b>
+      <p>也可以直接把文件拖进来</p>
+      <div class="file" id="fileName"></div>
+      <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
+    </div>
+
+    <div style="height:14px"></div>
+
+    <label class="opt">
+      <input type="checkbox" id="removeThink" checked>
+      <div><div class="t">剔除思考过程</div>
+        <div class="d">跳过 THINK / TIP / CONTENT_RISK 这些片段</div></div>
+    </label>
+
+    <label class="opt">
+      <input type="checkbox" id="removeRepeat" checked>
+      <div><div class="t">智能去重</div>
+        <div class="d">重复出现的大段内容只保留第一次（20 字以上才判定）</div></div>
+    </label>
+
+    <div class="rows">
+      <div class="field">
+        <label>每块字数</label>
+        <input type="number" id="chunkSize" value="3000" min="200" step="100">
+      </div>
+    </div>
+
+    <button class="go" id="actionBtn">提取 · 清洗 · 打包 ZIP</button>
+    <div class="status" id="status">WAITING</div>
+  </section>
+
+  <aside class="card">
+    <h3>怎么用</h3>
+    <ol class="steps">
+      <li>把这个对话的 <b>JSON 导出文件</b>丢进来</li>
+      <li>需要留思考过程就把勾去掉</li>
+      <li>每块字数默认 <b>3000</b>，想长一点就改大</li>
+      <li>点按钮，浏览器直接下载 <b>对话记录_纯净版打包.zip</b></li>
+    </ol>
+    <div class="tip">
+      <b>识别格式：</b>顶层有 <code>messages[]</code>，每条里再有 <code>fragments[]</code>，每个 fragment 带 <code>type</code> 和 <code>content</code>。不匹配会提示解析失败，不会写坏你的文件。
+    </div>
+  </aside>
+</div>
+
+<div class="foot">所有处理都在本机浏览器完成，文件不上传 · TinyTools</div>
+
+<script>
+const drop = document.getElementById('drop');
+const fileInput = document.getElementById('fileInput');
+const fileName = document.getElementById('fileName');
+const statusEl = document.getElementById('status');
+let picked = null;
+
+drop.addEventListener('click', () => fileInput.click());
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', e => {
+  e.preventDefault(); drop.classList.remove('over');
+  if (e.dataTransfer.files.length) take(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', () => { if (fileInput.files.length) take(fileInput.files[0]); });
+
+function take(f){
+  picked = f;
+  fileName.style.display = 'block';
+  fileName.textContent = f.name + '  ·  ' + (f.size / 1024).toFixed(1) + ' KB';
+  statusEl.textContent = 'READY';
+}
+
+async function processFile() {
+  const file = picked;
+  const chunkSize = parseInt(document.getElementById('chunkSize').value) || 3000;
+  const removeThink = document.getElementById('removeThink').checked;
+  const removeRepeat = document.getElementById('removeRepeat').checked;
+  const btn = document.getElementById('actionBtn');
+
+  if (!file) { statusEl.textContent = '先选一个 JSON 文件'; return; }
+
+  btn.disabled = true;
+  statusEl.textContent = '正在解析 JSON…';
+
+  const reader = new FileReader();
+  reader.onload = async function(e) {
+    try {
+      const data = JSON.parse(e.target.result);
+      let fullText = "";
+
+      data.messages.forEach(msg => {
+        msg.fragments.forEach(frag => {
+          if (removeThink && (frag.type === "THINK" || frag.type === "TIP" || frag.type === "CONTENT_RISK")) return;
+          if (frag.type === "REQUEST") fullText += "【我】:\n" + frag.content + "\n\n";
+          if (frag.type === "RESPONSE") fullText += "【AI】:\n" + frag.content + "\n\n";
+        });
+      });
+
+      statusEl.textContent = '正在去重…';
+
+      if (removeRepeat) {
+        const paragraphs = fullText.split('\n\n');
+        const uniqueParagraphs = [];
+        const seen = new Set();
+        for (let p of paragraphs) {
+          let trimmed = p.trim();
+          if (trimmed.length === 0) continue;
+          if (trimmed.length > 20) {
+            if (seen.has(trimmed)) continue;
+            seen.add(trimmed);
+          }
+          uniqueParagraphs.push(trimmed);
+        }
+        fullText = uniqueParagraphs.join('\n\n');
+      }
+
+      statusEl.textContent = '正在打包…';
+
+      const zip = new JSZip();
+      let chunkIndex = 1;
+      for (let i = 0; i < fullText.length; i += chunkSize) {
+        zip.file(`纯净对话_区块${chunkIndex}.txt`, fullText.substring(i, i + chunkSize));
+        chunkIndex++;
+      }
+
+      const content = await zip.generateAsync({type: "blob"});
+      saveAs(content, "对话记录_纯净版打包.zip");
+
+      statusEl.textContent = `DONE · ${chunkIndex - 1} 块 · ${fullText.length} 字`;
+      btn.disabled = false;
+    } catch (err) {
+      statusEl.textContent = '解析失败：确认是对话导出的 JSON';
+      btn.disabled = false;
+    }
+  };
+  reader.readAsText(file);
+}
+document.getElementById('actionBtn').addEventListener('click', processFile);
+</script>
+</body>
+</html>
