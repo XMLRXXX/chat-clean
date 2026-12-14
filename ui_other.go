@@ -4,22 +4,24 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"os/exec"
 	"time"
 )
 
-func logf(format string, a ...any) {}
+func messageBox(title, text string) { fmt.Println(title + ": " + text) }
+
+func dataDir() string { return "" }
 
 func logPath() string { return "" }
 
-func messageBox(title, text string) {
-	fmt.Println(title + ": " + text)
-}
+func logf(format string, a ...any) { fmt.Printf(format+"\n", a...) }
 
-// 非 Windows 只用于本地验证服务能不能起来
+func singleInstance() bool { return true }
+
+func activateExisting() bool { return false }
+
+func webview2Version() string { return "" }
+
 func runUI(url string) {
-	fmt.Println("URL " + url)
-	_ = exec.Command("xdg-open", url).Start()
-	time.Sleep(25 * time.Second)
+	fmt.Println(url)
+	time.Sleep(time.Hour)
 }

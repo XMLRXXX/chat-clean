@@ -33,6 +33,8 @@
     padding:5px 10px;border-radius:999px}
   .pill.dot::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;
     background:#22c55e;margin-right:6px;box-shadow:0 0 8px #22c55e}
+  #verChip{cursor:pointer}
+  #verChip:hover{color:var(--text);border-color:#2c4256}
 
   .wrap{max-width:1080px;margin:0 auto;display:grid;grid-template-columns:1.15fr .85fr;gap:18px;align-items:start}
   @media(max-width:860px){.wrap{grid-template-columns:1fr}}
@@ -76,7 +78,7 @@
   .go:disabled{opacity:.4;cursor:not-allowed;box-shadow:none;filter:none}
 
   .status{margin-top:14px;font-size:12.5px;color:var(--muted);text-align:center;min-height:20px;
-    font-family:ui-monospace,Consolas,monospace}
+    font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap;line-height:1.5}
 
   aside h3{font-size:13px;font-weight:650;color:#b6c4d6;margin-bottom:12px;letter-spacing:.2px}
   aside h3::before{content:"";display:inline-block;width:3px;height:11px;border-radius:2px;
@@ -91,6 +93,9 @@
   .tip{margin-top:16px;padding:12px 14px;border-radius:11px;background:rgba(56,189,248,.05);
     border:1px solid rgba(56,189,248,.16);font-size:12px;color:#9fc6d8;line-height:1.7}
   .tip b{color:#c7e9f5}
+  .tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .tag{font-size:11px;padding:3px 8px;border-radius:6px;background:#0c1219;border:1px solid var(--line);
+    color:#9fb0c4;font-family:ui-monospace,Consolas,monospace}
   .foot{max-width:1080px;margin:18px auto 0;text-align:center;font-size:11px;color:#4d5c70}
 </style>
 </head>
@@ -101,20 +106,20 @@
     <span class="mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M7 8h10M7 12h7M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg></span>
     <span>对话JSON清洗</span><span class="en">ChatClean</span>
   </div>
-  <div class="meta"><span class="pill dot">离线运行</span><span class="pill">v1.0.0</span></div>
+  <div class="meta"><span class="pill dot">离线运行</span><span class="pill" id="verChip">v1.5.0</span></div>
 </header>
 
 <div class="wrap">
   <section class="card">
-    <h1>把导出的对话 JSON 洗成干净的 txt</h1>
-    <p class="sub">只留「我」和「AI」的正文，丢掉思考过程、TIP、安全提示和重复段落，按字数切块打包成 ZIP。</p>
+    <h1>把导出的对话洗成干净的 txt</h1>
+    <p class="sub">只留「我」和「AI」的正文，丢掉思考过程、提示语和重复段落，按字数分块打包成 ZIP。</p>
 
     <div class="drop" id="drop">
       <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 16V4M8 8l4-4 4 4"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div>
-      <b>点击选择 JSON 文件</b>
+      <b>点击选择文件</b>
       <p>也可以直接把文件拖进来</p>
       <div class="file" id="fileName"></div>
-      <input type="file" id="fileInput" accept=".json,application/json" style="display:none">
+      <input type="file" id="fileInput" accept=".json,.md,.txt,application/json,text/plain" style="display:none">
     </div>
 
     <div style="height:14px"></div>
@@ -122,19 +127,25 @@
     <label class="opt">
       <input type="checkbox" id="removeThink" checked>
       <div><div class="t">剔除思考过程</div>
-        <div class="d">跳过 THINK / TIP / CONTENT_RISK 这些片段</div></div>
+        <div class="d">跳过 THINK / TIP / CONTENT_RISK，以及各家导出里的 thinking / reasoning 块</div></div>
     </label>
 
     <label class="opt">
       <input type="checkbox" id="removeRepeat" checked>
       <div><div class="t">智能去重</div>
-        <div class="d">重复出现的大段内容只保留第一次（20 字以上才判定）</div></div>
+        <div class="d">重复出现的大段内容只保留第一次（20 字以上才判定，忽略行内多余空格）</div></div>
+    </label>
+
+    <label class="opt">
+      <input type="checkbox" id="keepTime">
+      <div><div class="t">保留时间戳</div>
+        <div class="d">导出里带时间的话，每条前面加一行时间</div></div>
     </label>
 
     <div class="rows">
       <div class="field">
         <label>每块字数</label>
-        <input type="number" id="chunkSize" value="3000" min="200" step="100">
+        <input type="number" id="chunkSize" value="3000" min="200" max="20000" step="100">
       </div>
     </div>
 
@@ -145,13 +156,15 @@
   <aside class="card">
     <h3>怎么用</h3>
     <ol class="steps">
-      <li>把这个对话的 <b>JSON 导出文件</b>丢进来</li>
-      <li>需要留思考过程就把勾去掉</li>
-      <li>每块字数默认 <b>3000</b>，想长一点就改大</li>
+      <li>把 <b>对话导出的文件</b>丢进来，JSON / Markdown / 纯文本都认</li>
+      <li>要留思考过程就把勾去掉</li>
+      <li>每块字数默认 <b>3000</b>，按段落边界切，不会切在句子中间</li>
       <li>点按钮，浏览器直接下载 <b>对话记录_纯净版打包.zip</b></li>
     </ol>
     <div class="tip">
-      <b>识别格式：</b>顶层有 <code>messages[]</code>，每条里再有 <code>fragments[]</code>，每个 fragment 带 <code>type</code> 和 <code>content</code>。不匹配会提示解析失败，不会写坏你的文件。
+      <b>自动识别格式：</b>豆包、ChatGPT、Claude、以及通用的 <code>{role, content}</code> 结构。
+      认不出来会告诉你识别到了哪些字段，并提供按纯文本清洗的保底方案，不会写坏你的文件。
+      <div class="tags"><span class="tag">豆包</span><span class="tag">ChatGPT</span><span class="tag">Claude</span><span class="tag">Kimi / 通义 / DeepSeek</span><span class="tag">Markdown</span><span class="tag">纯文本</span></div>
     </div>
   </aside>
 </div>
@@ -159,10 +172,235 @@
 <div class="foot">所有处理都在本机浏览器完成，文件不上传 · TinyTools</div>
 
 <script>
+/* ---------- 文本取出：任何奇怪结构都别变成 [object Object] ---------- */
+function toText(v){
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  if (Array.isArray(v)) return v.map(toText).filter(Boolean).join('\n');
+  if (typeof v === 'object'){
+    if (typeof v.text === 'string') return v.text;
+    if (typeof v.content === 'string') return v.content;
+    if (Array.isArray(v.content)) return toText(v.content);
+    if (typeof v.value === 'string') return v.value;
+  }
+  return '';
+}
+
+const ROLE_USER = 'user', ROLE_AI = 'ai';
+
+function roleOf(r){
+  const s = String(r || '').toLowerCase();
+  if (['user','human','me','customer','我'].includes(s)) return ROLE_USER;
+  if (['assistant','ai','bot','model','gpt','claude','doubao','ai_assistant'].includes(s)) return ROLE_AI;
+  return '';
+}
+
+/* ---------- 各家适配器：统一吐 {role, text, think, time} ---------- */
+const adapters = [
+  {
+    name: '豆包',
+    detect: d => d && Array.isArray(d.messages) && d.messages.some(m => Array.isArray(m && m.fragments)),
+    parse: d => {
+      const out = [];
+      (d.messages || []).forEach(m => {
+        (m.fragments || []).forEach(f => {
+          const t = f && f.type;
+          const body = toText(f && f.content).trim();
+          if (!body) return;
+          if (t === 'THINK' || t === 'TIP' || t === 'CONTENT_RISK') {
+            out.push({ role: '', think: true, text: body, time: '' });
+            return;
+          }
+          if (t === 'REQUEST') out.push({ role: ROLE_USER, text: body, time: '' });
+          else if (t === 'RESPONSE') out.push({ role: ROLE_AI, text: body, time: '' });
+          else if (t === 'SEARCH' || t === 'TOOL' || t === 'CITATION') out.push({ role: '', think: true, text: body, time: '' });
+          else out.push({ role: '', think: false, text: body, time: '' });
+        });
+      });
+      return out;
+    }
+  },
+  {
+    name: 'ChatGPT',
+    detect: d => Array.isArray(d) && d.length && d[0] && d[0].mapping,
+    parse: d => {
+      const out = [];
+      d.forEach(conv => {
+        const mapping = conv.mapping || {};
+        let id = conv.current_node;
+        const chain = [];
+        const guard = new Set();
+        while (id && mapping[id] && !guard.has(id)) {
+          guard.add(id);
+          chain.push(mapping[id]);
+          id = mapping[id].parent;
+        }
+        chain.reverse();
+        if (chain.length === 0) {
+          Object.keys(mapping).forEach(k => {
+            const n = mapping[k];
+            if (n && n.message && !n.children) chain.push(n);
+          });
+        }
+        const rows = [];
+        chain.forEach(node => {
+          const msg = node && node.message;
+          if (!msg || !msg.author) return;
+          const role = msg.author.role;
+          if (role !== 'user' && role !== 'assistant') return;
+          const text = toText(msg.content && msg.content.parts).trim();
+          if (!text) return;
+          rows.push({ role: role === 'user' ? ROLE_USER : ROLE_AI, text, time: msg.create_time ? fmtTs(msg.create_time) : '' });
+        });
+        if (conv.title && rows.length) out.push({ title: conv.title });
+        out.push(...rows);
+      });
+      return out;
+    }
+  },
+  {
+    name: 'Claude',
+    detect: d => Array.isArray(d) && d.length && d[0] && Array.isArray(d[0].chat_messages),
+    parse: d => {
+      const out = [];
+      d.forEach(conv => {
+        const rows = [];
+        (conv.chat_messages || []).forEach(m => {
+          const r = roleOf(m.sender);
+          let text = '';
+          let think = '';
+          (m.content || []).forEach(b => {
+            if (!b) return;
+            if (b.type === 'thinking' || b.type === 'reasoning') think += (b.thinking || b.text || '') + '\n';
+            else if (b.type === 'text' || !b.type) text += toText(b) + '\n';
+          });
+          if (!text.trim() && m.text) text = m.text;
+          const time = m.created_at || '';
+          if (think.trim()) rows.push({ role: '', think: true, text: think.trim(), time: '' });
+          if (text.trim() && r) rows.push({ role: r, text: text.trim(), time });
+        });
+        if (conv.name && rows.length) out.push({ title: conv.name });
+        out.push(...rows);
+      });
+      return out;
+    }
+  },
+  {
+    name: '通用',
+    detect: d => Array.isArray(d) && d.length && d[0] && typeof d[0] === 'object' &&
+      (d[0].role || d[0].sender || d[0].is_user !== undefined),
+    parse: d => {
+      const out = [];
+      d.forEach(m => {
+        if (!m || typeof m !== 'object') return;
+        let r = roleOf(m.role || m.sender);
+        if (!r && m.is_user !== undefined) r = m.is_user ? ROLE_USER : ROLE_AI;
+        if (!r) return;
+        const text = toText(m.content || m.text || m.message || m.parts).trim();
+        if (text) out.push({ role: r, text, time: m.create_time || m.created_at || m.time || '' });
+      });
+      return out;
+    }
+  },
+  {
+    name: '通用会话',
+    detect: d => d && typeof d === 'object' && Array.isArray(d.messages),
+    parse: d => adapters[3].parse(d.messages)
+  }
+];
+
+function fmtTs(v){
+  if (!v) return '';
+  let ms = 0;
+  if (typeof v === 'number') ms = v > 1e12 ? v : v * 1000;
+  else if (typeof v === 'string' && /^\d+$/.test(v)) ms = Number(v) > 1e12 ? Number(v) : Number(v) * 1000;
+  else { const t = Date.parse(v); if (!isNaN(t)) ms = t; }
+  if (!ms) return '';
+  const d = new Date(ms);
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+/* ---------- 组装成文本 ---------- */
+function render(rows, opts){
+  const lines = [];
+  rows.forEach(r => {
+    if (r.title) { lines.push(`〇 ${r.title}`); lines.push(''); return; }
+    if (r.think && opts.dropThink) return;
+    if (!r.text) return;
+    if (r.think) { lines.push('〔思考过程〕'); lines.push(r.text); lines.push(''); return; }
+    const who = r.role === ROLE_USER ? '【我】' : '【AI】';
+    if (opts.keepTime && r.time) lines.push(`〔${fmtTs(r.time) || r.time}〕`);
+    lines.push(who + ':');
+    lines.push(r.text);
+    lines.push('');
+  });
+  return lines;
+}
+
+/* ---------- 按段落切块，不切断句子 ---------- */
+function chunkLines(lines, size){
+  const chunks = [];
+  let cur = [], curLen = 0;
+
+  const pushOut = () => { if (cur.length) { chunks.push(cur.join('\n')); cur = []; curLen = 0; } };
+
+  lines.forEach(line => {
+    if (line === '') {
+      if (cur.length) { cur.push(''); curLen += 1; }
+      return;
+    }
+    if (line.length > size) {
+      pushOut();
+      let rest = line;
+      while (rest.length > size) {
+        let cut = rest.lastIndexOf('。', size);
+        if (cut < size * 0.5) cut = rest.lastIndexOf('，', size);
+        if (cut < size * 0.5) cut = size;
+        chunks.push(rest.slice(0, cut + 1));
+        rest = rest.slice(cut + 1);
+      }
+      if (rest) { cur.push(rest); curLen = rest.length; }
+      return;
+    }
+    if (curLen + line.length + 1 > size) pushOut();
+    cur.push(line);
+    curLen += line.length + 1;
+  });
+  pushOut();
+  return chunks.filter(c => c.trim());
+}
+
+/* ---------- 去重 ---------- */
+function dedupe(lines){
+  const seen = new Set();
+  const out = [];
+  let buf = [];
+  const flush = () => {
+    if (!buf.length) return;
+    const block = buf.join('\n').trim();
+    buf = [];
+    if (!block) return;
+    const key = block.replace(/[ \t\u3000]+/g, ' ').replace(/\s*\n\s*/g, '\n');
+    if (block.length >= 20) {
+      if (seen.has(key)) return;   // 整段重复，直接丢掉
+      seen.add(key);
+    }
+    out.push(block, '');
+  };
+  lines.forEach(l => { if (l === '') flush(); else buf.push(l); });
+  flush();
+  while (out.length && out[out.length - 1] === '') out.pop();
+  return out;
+}
+
+/* ---------- 交互 ---------- */
 const drop = document.getElementById('drop');
 const fileInput = document.getElementById('fileInput');
 const fileName = document.getElementById('fileName');
 const statusEl = document.getElementById('status');
+const btn = document.getElementById('actionBtn');
 let picked = null;
 
 drop.addEventListener('click', () => fileInput.click());
@@ -181,72 +419,95 @@ function take(f){
   statusEl.textContent = 'READY';
 }
 
-async function processFile() {
-  const file = picked;
-  const chunkSize = parseInt(document.getElementById('chunkSize').value) || 3000;
-  const removeThink = document.getElementById('removeThink').checked;
-  const removeRepeat = document.getElementById('removeRepeat').checked;
-  const btn = document.getElementById('actionBtn');
+function readText(file){
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result);
+    r.onerror = () => rej(r.error || new Error('读取失败'));
+    r.readAsText(file, 'utf-8');
+  });
+}
 
-  if (!file) { statusEl.textContent = '先选一个 JSON 文件'; return; }
+function buildRows(data, raw){
+  if (typeof data === 'string') {
+    return { name: '纯文本', rows: [{ role: '', text: data }] };
+  }
+  if (!data || typeof data !== 'object') throw new Error('内容不是 JSON 对象');
+
+  for (const a of adapters) {
+    let hit = false;
+    try { hit = a.detect(data); } catch (e) { hit = false; }
+    if (hit) {
+      const rows = a.parse(data);
+      if (rows && rows.length) return { name: a.name, rows };
+    }
+  }
+
+  const keys = Array.isArray(data) ? `数组，长度 ${data.length}` : Object.keys(data).slice(0, 8).join(', ');
+  const err = new Error(`认不出这个格式。顶层是：${keys}`);
+  err.detail = keys;
+  throw err;
+}
+
+async function processFile(){
+  if (!picked) { statusEl.textContent = '先选一个文件'; return; }
+
+  const rawSize = parseInt(document.getElementById('chunkSize').value, 10);
+  const size = Math.min(20000, Math.max(200, isNaN(rawSize) ? 3000 : rawSize));
+  document.getElementById('chunkSize').value = size;
+
+  const opts = {
+    dropThink: document.getElementById('removeThink').checked,
+    dedupe: document.getElementById('removeRepeat').checked,
+    keepTime: document.getElementById('keepTime').checked
+  };
 
   btn.disabled = true;
-  statusEl.textContent = '正在解析 JSON…';
+  try {
+    statusEl.textContent = '正在读取…';
+    const text = await readText(picked);
 
-  const reader = new FileReader();
-  reader.onload = async function(e) {
-    try {
-      const data = JSON.parse(e.target.result);
-      let fullText = "";
-
-      data.messages.forEach(msg => {
-        msg.fragments.forEach(frag => {
-          if (removeThink && (frag.type === "THINK" || frag.type === "TIP" || frag.type === "CONTENT_RISK")) return;
-          if (frag.type === "REQUEST") fullText += "【我】:\n" + frag.content + "\n\n";
-          if (frag.type === "RESPONSE") fullText += "【AI】:\n" + frag.content + "\n\n";
-        });
-      });
-
-      statusEl.textContent = '正在去重…';
-
-      if (removeRepeat) {
-        const paragraphs = fullText.split('\n\n');
-        const uniqueParagraphs = [];
-        const seen = new Set();
-        for (let p of paragraphs) {
-          let trimmed = p.trim();
-          if (trimmed.length === 0) continue;
-          if (trimmed.length > 20) {
-            if (seen.has(trimmed)) continue;
-            seen.add(trimmed);
-          }
-          uniqueParagraphs.push(trimmed);
-        }
-        fullText = uniqueParagraphs.join('\n\n');
-      }
-
-      statusEl.textContent = '正在打包…';
-
-      const zip = new JSZip();
-      let chunkIndex = 1;
-      for (let i = 0; i < fullText.length; i += chunkSize) {
-        zip.file(`纯净对话_区块${chunkIndex}.txt`, fullText.substring(i, i + chunkSize));
-        chunkIndex++;
-      }
-
-      const content = await zip.generateAsync({type: "blob"});
-      saveAs(content, "对话记录_纯净版打包.zip");
-
-      statusEl.textContent = `DONE · ${chunkIndex - 1} 块 · ${fullText.length} 字`;
-      btn.disabled = false;
-    } catch (err) {
-      statusEl.textContent = '解析失败：确认是对话导出的 JSON';
-      btn.disabled = false;
+    let data = text;
+    const isJson = /\.json$/i.test(picked.name) || /^\s*[\[{]/.test(text);
+    if (isJson) {
+      statusEl.textContent = '正在解析 JSON…';
+      try { data = JSON.parse(text); }
+      catch (e) { throw new Error('JSON 解析失败：' + e.message); }
     }
-  };
-  reader.readAsText(file);
+
+    statusEl.textContent = '正在识别格式…';
+    const { name, rows } = buildRows(data, text);
+
+    statusEl.textContent = `识别为「${name}」，正在整理…`;
+    let lines = render(rows, opts);
+    if (opts.dedupe) lines = dedupe(lines);
+
+    const total = lines.join('\n').length;
+    if (total === 0) throw new Error('解析成功，但没取到任何正文（可能全是思考过程，把勾去掉试试）');
+
+    statusEl.textContent = '正在分块打包…';
+    const chunks = chunkLines(lines, size);
+    const zip = new JSZip();
+    chunks.forEach((c, i) => {
+      zip.file(`纯净对话_${String(i + 1).padStart(3, '0')}.txt`, c);
+    });
+
+    const blob = await zip.generateAsync(
+      { type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } },
+      meta => { statusEl.textContent = `打包中 ${meta.percent.toFixed(0)}%`; }
+    );
+
+    saveAs(blob, '对话记录_纯净版打包.zip');
+    statusEl.textContent = `DONE · ${name} · ${chunks.length} 块 · ${total} 字`;
+  } catch (err) {
+    statusEl.textContent = '失败：' + (err && err.message ? err.message : '未知错误');
+  } finally {
+    btn.disabled = false;
+  }
 }
-document.getElementById('actionBtn').addEventListener('click', processFile);
+
+btn.addEventListener('click', processFile);
 </script>
+<script src="about.js"></script>
 </body>
 </html>
