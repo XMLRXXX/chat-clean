@@ -7,60 +7,87 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
 //go:embed web
 var assets embed.FS
 
-const appName = "ChatClean"
-const profile = "chat-clean"
+const (
+	appTitle = "ChatClean 对话清洗"
+	appID    = "ChatClean"
+)
 
-func noCache(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		h.ServeHTTP(w, r)
-	})
-}
+var lastHit atomic.Int64
 
 func main() {
+	runtime.LockOSThread()
+
+	// 子进程模式：只负责开窗口，服务在父进程里
+	if len(os.Args) >= 3 && os.Args[1] == "--native-ui" {
+		runNativeUI(os.Args[2])
+		return
+	}
+
 	sub, err := fs.Sub(assets, "web")
 	if err != nil {
-		fail("资源加载失败：" + err.Error())
+		fatal("内置页面读不出来：" + err.Error())
 		return
 	}
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		fail("本机端口起不来，可能被安全软件拦了。")
+		fatal("本机端口起不来，可能被安全软件拦了。")
 		return
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	url := fmt.Sprintf("http://127.0.0.1:%d/", port)
 
-	srv := &http.Server{Handler: noCache(http.FileServer(http.FS(sub)))}
+	lastHit.Store(time.Now().UnixNano())
+	static := http.FileServer(http.FS(sub))
+	srv := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			lastHit.Store(time.Now().UnixNano())
+			w.Header().Set("Cache-Control", "no-store")
+			static.ServeHTTP(w, r)
+		}),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
 	go func() { _ = srv.Serve(ln) }()
 
-	// 等服务真的起来再开窗口
-	for i := 0; i < 40; i++ {
-		c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 120*time.Millisecond)
-		if err == nil {
-			c.Close()
-			break
-		}
-		time.Sleep(25 * time.Millisecond)
+	if !waitReady(port, 3*time.Second) {
+		fatal("本机服务没起来，可能被杀毒软件拦了。")
+		return
 	}
 
-	if err := openApp(url); err != nil {
-		fail("没找到 Edge 或 Chrome。\n\n装一个 Microsoft Edge 就能用，或者手动在浏览器打开：\n" + url)
-		// 浏览器没起来时留住服务，别让用户啥也看不到
-		select {}
-	}
+	logf("listen ok port=%d", port)
+	runUI(url)
+
+	_ = srv.Close()
 	os.Exit(0)
 }
 
-func fail(msg string) {
-	msg = strings.ReplaceAll(msg, "\n", "\r\n")
-	messageBox(appName, msg)
+func waitReady(port int, d time.Duration) bool {
+	deadline := time.Now().Add(d)
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	for time.Now().Before(deadline) {
+		if c, err := net.DialTimeout("tcp", addr, 120*time.Millisecond); err == nil {
+			_ = c.Close()
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return false
+}
+
+// idleFor 距离上一次页面请求过了多久
+func idleFor() time.Duration {
+	return time.Since(time.Unix(0, lastHit.Load()))
+}
+
+func fatal(msg string) {
+	messageBox(appTitle, strings.ReplaceAll(msg, "\n", "\r\n"))
 }

@@ -2,7 +2,7 @@
 
 把对话导出的 JSON 洗成干净的 txt：只留正文，去掉思考过程、系统提示和重复段，切块打包。
 
-Windows 单文件 exe，5.2MB。文件不出本机。
+Windows 单文件 exe，6.0MB。文件不出本机。
 
 [![release](https://img.shields.io/github/v/release/XMLRXXX/chat-clean?label=release)](https://github.com/XMLRXXX/chat-clean/releases/latest)
 [![downloads](https://img.shields.io/github/downloads/XMLRXXX/chat-clean/total?label=downloads)](https://github.com/XMLRXXX/chat-clean/releases)
@@ -31,7 +31,9 @@ Windows 单文件 exe，5.2MB。文件不出本机。
 1. 下载 [ChatClean.exe](https://github.com/XMLRXXX/chat-clean/releases/latest/download/ChatClean.exe)
 2. 双击
 
-同样是用系统 Edge 的「应用模式」开的无地址栏窗口，需要机器上有 Edge 或 Chrome。
+窗口是自己的，没有地址栏。极老的系统没装 WebView2 运行时会退回 Edge 的「应用模式」，功能一样。
+
+双击没反应的话，看 `%LOCALAPPDATA%\TinyTools\ChatClean\run.log`。
 
 ## 用法
 
