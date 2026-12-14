@@ -3,37 +3,47 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"tinytools/chat-clean/core"
 )
 
-// 配色跟网页版同一套（COLORREF 是 0x00BBGGRR，不是 RGB）
+// 配色照网页版那套（COLORREF 是 0x00BBGGRR，不是 RGB）
 const (
-	colBg       = 0x100A07 // #070a10
-	colSurface  = 0x1F150F // #0f151f
-	colBorder   = 0x32251D // #1d2532
-	colText     = 0xF7EEE8 // #e8eef7
-	colDim      = 0xB8A08E // #8ea0b8
-	colFaint    = 0x6E5F52 // #525f6e
-	colAccent   = 0xEED322 // #22d3ee
-	colPrimary  = 0xD84E1D // #1d4ed8
-	colPrimary2 = 0xEB6325 // #2563eb
-	colWarn     = 0x4AA4E0 // #e0a44a
-	colOK       = 0x99D334 // #34d399
-	colErr      = 0x7171F8 // #f87171
-	colBtn      = 0x251B15 // #151b25
-	colBtnB     = 0x392B22 // #222b39
+	colBg      = 0x100A07 // #070a10
+	colSurface = 0x1F150F // #0f151f
+	colInset   = 0x19120C // #0c1219
+	colLine    = 0x36271D // #1d2736
+	colLine2   = 0x4A3324 // #24334a
+	colText    = 0xF8EEE7 // #e7eef8
+	colMuted   = 0xA28C7D // #7d8ca2
+	colMuted2  = 0xAD9682 // #8296ad
+	colFaint   = 0x705C4D // #4d5c70
+	colAccent  = 0x99D334 // #34d399
+	colAccent2 = 0x88940D // #0d9488
+	colAccentL = 0xC8F38F // #8ff3c8
+	colInk     = 0x192003 // #032019
+	colWarn    = 0x24BFFB // #fbbf24
+	colErr     = 0x7171F8 // #f87171
+	colOK      = 0x99D334 // #34d399
+	colGreen   = 0x5EC522 // #22c55e
+	colSegOn   = 0x2A3016 // 绿 14% 混在 #0c1219 上
+	colCyan    = 0xF8BD38 // #38bdf8
+	colTipBg   = 0x1E1A0B // #0b1a1e
+	colTipLine = 0x3C3216 // #16323c
+	colDropBg  = 0x160F0A // #0a0f16
 )
 
 const (
-	idFile = 1001 + iota
-	idPath
+	idDrop = 1001 + iota
 	idRoleAll
 	idRoleMe
 	idRoleAi
@@ -43,37 +53,146 @@ const (
 	idSize
 	idMin
 	idAction
-	idOpen
 	idStatus
 	idPreview
-	idFoot
-	idAdapter
+	idOpen
+	idGear
+	idHelpBtn
+	idVerChip
+
+	idSBack
+	idSSaveAsk
+	idSSaveFixed
+	idSSaveLast
+	idSPickDir
+	idSDir
+	idSNameBase
+	idSAddDate
+	idSAutoOpen
+	idSOverwrite
+	idSDefAll
+	idSDefMe
+	idSDefAi
+	idSDefSize
+	idSDefMin
+	idSDefThink
+	idSDefDedupe
+	idSDefTime
+	idSZoom100
+	idSZoom110
+	idSZoom125
+	idSRemember
+	idSReset
+	idSDone
+
+	idHelpBack
 )
 
 const timerRecompute = 1
+
+type settings struct {
+	SaveMode    string `json:"saveMode"`
+	SaveDir     string `json:"saveDir"`
+	LastDir     string `json:"lastDir"`
+	NameBase    string `json:"nameBase"`
+	AddDate     bool   `json:"addDate"`
+	AutoOpen    bool   `json:"autoOpen"`
+	Overwrite   bool   `json:"overwrite"`
+	DefRole     int    `json:"defRole"`
+	DefSize     int    `json:"defSize"`
+	DefMin      int    `json:"defMin"`
+	DefThink    bool   `json:"defThink"`
+	DefDedupe   bool   `json:"defDedupe"`
+	DefTime     bool   `json:"defTime"`
+	Zoom        int    `json:"zoom"`
+	RememberWin bool   `json:"rememberWin"`
+	WinX        int32  `json:"winX"`
+	WinY        int32  `json:"winY"`
+	WinW        int32  `json:"winW"`
+	WinH        int32  `json:"winH"`
+}
+
+func defaultSettings() settings {
+	return settings{
+		SaveMode: "ask", NameBase: "对话记录_纯净版打包",
+		DefSize: 3000, DefMin: 20,
+		DefThink: true, DefDedupe: true,
+		Zoom: 100, RememberWin: true,
+	}
+}
+
+func settingsPath() string { return filepath.Join(dataDir(), "settings.json") }
+
+func loadSettings() settings {
+	s := defaultSettings()
+	b, err := os.ReadFile(settingsPath())
+	if err != nil {
+		return s
+	}
+	// 记事本/脚本存的 JSON 常带 BOM，不剥掉就永远解析失败
+	if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+		b = b[3:]
+	}
+	if json.Unmarshal(b, &s) != nil {
+		return defaultSettings()
+	}
+	if s.NameBase == "" {
+		s.NameBase = "对话记录_纯净版打包"
+	}
+	switch s.SaveMode {
+	case "ask", "fixed", "last":
+	default:
+		s.SaveMode = "ask"
+	}
+	if s.Zoom != 100 && s.Zoom != 110 && s.Zoom != 125 {
+		s.Zoom = 100
+	}
+	if s.DefSize < 200 || s.DefSize > 20000 {
+		s.DefSize = 3000
+	}
+	if s.DefMin < 10 || s.DefMin > 500 {
+		s.DefMin = 20
+	}
+	if s.DefRole < 0 || s.DefRole > 2 {
+		s.DefRole = 0
+	}
+	return s
+}
+
+func saveSettings(s settings) {
+	if os.MkdirAll(dataDir(), 0755) != nil {
+		return
+	}
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return
+	}
+	os.WriteFile(settingsPath(), b, 0644)
+}
 
 type app struct {
 	hwnd  uintptr
 	scale float64
 	dpi   uint32
+	zoom  int
 
 	fontTitle uintptr
-	fontH     uintptr
+	fontH1    uintptr
+	fontH2    uintptr
 	fontBody  uintptr
 	fontSmall uintptr
 	fontNum   uintptr
 	fontBtn   uintptr
+	fontMono  uintptr
 
 	brBg    uintptr
 	brPanel uintptr
 	brEdit  uintptr
-	brBtn   uintptr
 
-	fileBtn, pathLabel, roleAll, roleMe, roleAi uintptr
-	chkThink, chkDedupe, chkTime                uintptr
-	sizeEdit, minEdit                           uintptr
-	actionBtn, openBtn, statusLabel, preview    uintptr
-	footLabel, adapterLabel                     uintptr
+	ctl  map[int]uintptr
+	page int // 0 主页 1 设置 2 帮助
+
+	st settings
 
 	path     string
 	res      *core.Result
@@ -90,148 +209,102 @@ var theApp *app
 
 func (a *app) s(v float64) int32 { return int32(v*a.scale + 0.5) }
 
-type geo struct {
-	header, left, right     rect
-	fileTitle, fileBtn      rect
-	pathLabel               rect
-	statTitle               rect
-	stats                   [4]rect
-	adapter                 rect
-	optTitle, seg           rect
-	segBtn                  [3]rect
-	checks                  [3]rect
-	sizeLab, sizeBox        rect
-	minLab, minBox          rect
-	action, openBtn, status rect
-	previewTitle, preview   rect
-	foot                    rect
+type mainGeo struct {
+	left, right        rect
+	h1, sub, drop      rect
+	opts               [3]rect
+	sizeLab, sizeBox   rect
+	minLab, minBox     rect
+	roleLab, seg       rect
+	segBtn             [3]rect
+	action, status     rect
+	head               rect
+	statTile           [4]rect
+	sampleLab, preview rect
+	foot               rect
 }
 
-// fitWindow 按逻辑客户区尺寸调整窗口（含边框）
+type setGeo struct {
+	card                rect
+	col1, col2          int32
+	segSave             rect
+	segSaveBtn          [3]rect
+	dirPath, pick       rect
+	nameEdit            rect
+	addDate             rect
+	autoOpen, overwrite rect
+	segZoom             rect
+	segZoomBtn          [3]rect
+	remember            rect
+	segRole             rect
+	segRoleBtn          [3]rect
+	sizeEdit, minEdit   rect
+	defChk              [3]rect
+	reset, done         rect
+}
+
 func (a *app) fitWindow(lw, lh int32) {
-	r := rect{0, 0, int32(float64(lw) * a.scale), int32(float64(lh) * a.scale)}
+	r := rect{0, 0, a.s(float64(lw)), a.s(float64(lh))}
 	pAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&r)), wsOverlappedWindow, 0, wsExAppWindow)
 	pSetWindowPos.Call(a.hwnd, 0, 0, 0, uintptr(r.w()), uintptr(r.h()), 0x0002|0x0004)
 }
 
-func (a *app) layout() geo {
-	var cr rect
-	pGetClientRect.Call(a.hwnd, uintptr(unsafe.Pointer(&cr)))
-	W, H := cr.Right, cr.Bottom
-	pad := a.s(20)
-	headerH := a.s(52)
-	leftW := a.s(360)
-	g := geo{}
-	g.header = rect{0, 0, W, headerH}
-	g.left = rect{pad, headerH + a.s(10), pad + leftW, H - a.s(10)}
-	g.right = rect{g.left.Right + a.s(18), headerH + a.s(10), W - pad, H - a.s(10)}
-
-	x := g.left.Left
-	y := g.left.Top
-	g.fileTitle = rect{x, y, g.left.Right, y + a.s(18)}
-	y += a.s(24)
-	g.fileBtn = rect{x, y, x + a.s(132), y + a.s(40)}
-	g.pathLabel = rect{g.fileBtn.Right + a.s(12), y + a.s(5), g.left.Right, y + a.s(36)}
-
-	y = g.fileBtn.Bottom + a.s(16)
-	g.statTitle = rect{x, y, g.left.Right, y + a.s(18)}
-	y += a.s(24)
-	cw := (leftW - a.s(12)) / 2
-	ch := a.s(74)
-	g.stats[0] = rect{x, y, x + cw, y + ch}
-	g.stats[1] = rect{x + cw + a.s(12), y, g.left.Right, y + ch}
-	g.stats[2] = rect{x, y + ch + a.s(12), x + cw, y + 2*ch + a.s(12)}
-	g.stats[3] = rect{x + cw + a.s(12), y + ch + a.s(12), g.left.Right, y + 2*ch + a.s(12)}
-	y += 2*ch + a.s(12) + a.s(8)
-	g.adapter = rect{x, y, g.left.Right, y + a.s(18)}
-
-	y = g.adapter.Bottom + a.s(14)
-	g.optTitle = rect{x, y, g.left.Right, y + a.s(18)}
-	y += a.s(24)
-	g.seg = rect{x, y, g.left.Right, y + a.s(36)}
-	bw := (leftW - a.s(12)) / 3
-	g.segBtn[0] = rect{x, y, x + bw, y + a.s(36)}
-	g.segBtn[1] = rect{x + bw + a.s(6), y, x + 2*bw + a.s(6), y + a.s(36)}
-	g.segBtn[2] = rect{x + 2*bw + a.s(12), y, g.left.Right, y + a.s(36)}
-
-	y = g.seg.Bottom + a.s(12)
-	for i := 0; i < 3; i++ {
-		g.checks[i] = rect{x, y, x + a.s(250), y + a.s(26)}
-		y += a.s(30)
-	}
-
-	y += a.s(6)
-	g.sizeLab = rect{x, y, x + a.s(70), y + a.s(32)}
-	g.sizeBox = rect{x + a.s(74), y, x + a.s(150), y + a.s(32)}
-	g.minLab = rect{x + a.s(176), y, x + a.s(246), y + a.s(32)}
-	g.minBox = rect{x + a.s(250), y, x + a.s(326), y + a.s(32)}
-
-	actTop := g.minBox.Bottom + a.s(22)
-	g.action = rect{x, actTop, g.left.Right - a.s(112), actTop + a.s(48)}
-	g.openBtn = rect{g.action.Right + a.s(8), g.action.Top, g.left.Right, g.action.Bottom}
-	stTop := g.action.Bottom + a.s(8)
-	if stTop > g.left.Bottom-a.s(20) {
-		stTop = g.left.Bottom - a.s(20)
-	}
-	g.status = rect{x, stTop, g.left.Right, stTop + a.s(20)}
-
-	g.previewTitle = rect{g.right.Left, g.right.Top, g.right.Right, g.right.Top + a.s(18)}
-	g.preview = rect{g.right.Left, g.right.Top + a.s(24), g.right.Right, g.right.Bottom - a.s(44)}
-	g.foot = rect{g.right.Left, g.right.Bottom - a.s(34), g.right.Right, g.right.Bottom}
-	return g
-}
-
-func inset(r rect, n int32) rect {
-	return rect{r.Left + n, r.Top + n, r.Right - n, r.Bottom - n}
-}
-
-func (a *app) applyLayout() {
-	g := a.layout()
-	put := func(h uintptr, r rect) {
-		pMoveWindow.Call(h, uintptr(r.Left), uintptr(r.Top), uintptr(r.w()), uintptr(r.h()), 1)
-	}
-	put(a.fileBtn, g.fileBtn)
-	put(a.pathLabel, g.pathLabel)
-	put(a.roleAll, g.segBtn[0])
-	put(a.roleMe, g.segBtn[1])
-	put(a.roleAi, g.segBtn[2])
-	put(a.chkThink, g.checks[0])
-	put(a.chkDedupe, g.checks[1])
-	put(a.chkTime, g.checks[2])
-	put(a.sizeEdit, inset(g.sizeBox, a.s(1)))
-	put(a.minEdit, inset(g.minBox, a.s(1)))
-	put(a.actionBtn, g.action)
-	put(a.openBtn, g.openBtn)
-	put(a.statusLabel, g.status)
-	put(a.preview, inset(g.preview, a.s(1)))
-	put(a.footLabel, g.foot)
-	put(a.adapterLabel, g.adapter)
-}
-
-func (a *app) dpiScale() float64 {
+func (a *app) create() {
+	logf("create: hwnd=%x", a.hwnd)
+	pOleInitialize.Call(0)
+	a.st = loadSettings()
 	v, _, _ := pGetDpiForWindow.Call(a.hwnd)
 	if v == 0 {
-		return 1
+		v = 96
 	}
-	return float64(v) / 96.0
+	a.dpi = uint32(v)
+	a.zoom = a.st.Zoom
+	a.scale = float64(a.dpi) / 96.0 * float64(a.zoom) / 100.0
+	logf("dpi=%d zoom=%d scale=%.2f", a.dpi, a.zoom, a.scale)
+
+	a.buildFonts()
+	a.buildBrushes()
+	a.createChildren()
+	restored := a.restoreWindow()
+	a.fitWindow(1000, 780)
+	if !restored {
+		a.centerWindow()
+	}
+	pDragAcceptFiles.Call(a.hwnd, 1)
+	a.setPage(0)
+	if initialPath != "" {
+		a.takeFile(initialPath)
+	}
 }
 
 func (a *app) buildFonts() {
-	for _, h := range []uintptr{a.fontTitle, a.fontH, a.fontBody, a.fontSmall, a.fontNum, a.fontBtn} {
+	for _, h := range []uintptr{a.fontTitle, a.fontH1, a.fontH2, a.fontBody, a.fontSmall, a.fontNum, a.fontBtn, a.fontMono} {
 		if h != 0 {
 			pDeleteObject.Call(h)
 		}
 	}
-	a.fontTitle = createFont(a.s(19), 600)
-	a.fontH = createFont(a.s(12), 600)
-	a.fontBody = createFont(a.s(13), 400)
-	a.fontSmall = createFont(a.s(11), 400)
-	a.fontNum = createFont(a.s(25), 600)
-	a.fontBtn = createFont(a.s(13), 500)
+	face := "Microsoft YaHei UI"
+	a.fontTitle = createFontFace(float64(a.s(16)), 700, face)
+	a.fontH1 = createFontFace(float64(a.s(19)), 700, face)
+	a.fontH2 = createFontFace(float64(a.s(13.5)), 700, face)
+	a.fontBody = createFontFace(float64(a.s(13)), 400, face)
+	a.fontSmall = createFontFace(float64(a.s(11)), 400, face)
+	a.fontNum = createFontFace(float64(a.s(26)), 600, face)
+	a.fontBtn = createFontFace(float64(a.s(13.5)), 600, face)
+	a.fontMono = createFontFace(float64(a.s(12)), 400, "Consolas")
+}
+
+func createFontFace(px float64, weight int32, face string) uintptr {
+	h, _, _ := pCreateFontW.Call(
+		uintptr(-int32(px+0.5)), 0, 0, 0, uintptr(weight), 0, 0, 0,
+		1, 0, 0, 5, 0,
+		uintptr(unsafe.Pointer(utf16p(face))),
+	)
+	return h
 }
 
 func (a *app) buildBrushes() {
-	for _, h := range []uintptr{a.brBg, a.brPanel, a.brEdit, a.brBtn} {
+	for _, h := range []uintptr{a.brBg, a.brPanel, a.brEdit} {
 		if h != 0 {
 			pDeleteObject.Call(h)
 		}
@@ -242,64 +315,328 @@ func (a *app) buildBrushes() {
 	}
 	a.brBg = mk(colBg)
 	a.brPanel = mk(colSurface)
-	a.brEdit = mk(colBg)
-	a.brBtn = mk(colBtn)
+	a.brEdit = mk(colInset)
 }
 
+// ---------- 控件 ----------
+
 func (a *app) createChildren() {
-	mk := func(class, text string, style uint32, id int) uintptr {
+	a.ctl = map[int]uintptr{}
+	mk := func(id int, class, text string, style uint32) {
 		h, _, _ := pCreateWindowExW.Call(0,
 			uintptr(unsafe.Pointer(utf16p(class))),
 			uintptr(unsafe.Pointer(utf16p(text))),
 			uintptr(style|wsChild|wsVisible),
 			0, 0, 10, 10, a.hwnd, uintptr(id), 0, 0)
-		if h != 0 {
-			pSendMessageW.Call(h, wmSetFont, a.fontBody, 1)
+		if h == 0 {
+			logf("create control failed id=%d class=%s", id, class)
+			return
 		}
-		return h
+		pSendMessageW.Call(h, wmSetFont, a.fontBody, 1)
+		a.ctl[id] = h
 	}
-	a.fileBtn = mk("BUTTON", "选择文件", bsOwnerDraw|wsTabstop, idFile)
-	a.pathLabel = mk("STATIC", "还没选文件 · 也可以把文件拖进窗口", 0x0080, idPath)
-	a.roleAll = mk("BUTTON", "全部", bsOwnerDraw|wsTabstop, idRoleAll)
-	a.roleMe = mk("BUTTON", "只留我", bsOwnerDraw|wsTabstop, idRoleMe)
-	a.roleAi = mk("BUTTON", "只留 AI", bsOwnerDraw|wsTabstop, idRoleAi)
-	a.chkThink = mk("BUTTON", "去掉思考过程", bsOwnerDraw|wsTabstop, idChkThink)
-	a.chkDedupe = mk("BUTTON", "删除重复段", bsOwnerDraw|wsTabstop, idChkDedupe)
-	a.chkTime = mk("BUTTON", "保留时间戳", bsOwnerDraw|wsTabstop, idChkTime)
-	a.sizeEdit = mk("EDIT", "3000", esNumber|esAutoHScroll|wsTabstop, idSize)
-	a.minEdit = mk("EDIT", "20", esNumber|esAutoHScroll|wsTabstop, idMin)
-	a.actionBtn = mk("BUTTON", "打包保存 ZIP", bsOwnerDraw|wsTabstop, idAction)
-	a.openBtn = mk("BUTTON", "打开文件夹", bsOwnerDraw|wsTabstop, idOpen)
-	a.statusLabel = mk("STATIC", "选一个文件，左边会自动试算", 0x0080, idStatus)
-	a.preview = mk("EDIT", "", esMultiline|esAutoVScroll|esReadOnly|wsVScroll|wsTabstop, idPreview)
-	a.footLabel = mk("STATIC", "", 0x0080, idFoot)
-	a.adapterLabel = mk("STATIC", "识别为 —", 0x0080, idAdapter)
 
-	a.thinkOn = true
-	a.dedupeOn = true
-	a.roleIdx = 0
-	a.statusCl = colDim
+	mk(idDrop, "BUTTON", "点击选择文件", bsOwnerDraw|wsTabstop)
+	mk(idRoleAll, "BUTTON", "全部", bsOwnerDraw|wsTabstop)
+	mk(idRoleMe, "BUTTON", "只留我", bsOwnerDraw|wsTabstop)
+	mk(idRoleAi, "BUTTON", "只留 AI", bsOwnerDraw|wsTabstop)
+	mk(idChkThink, "BUTTON", "剔除思考过程", bsOwnerDraw|wsTabstop)
+	mk(idChkDedupe, "BUTTON", "智能去重", bsOwnerDraw|wsTabstop)
+	mk(idChkTime, "BUTTON", "保留时间戳", bsOwnerDraw|wsTabstop)
+	mk(idSize, "EDIT", strconv.Itoa(a.st.DefSize), esNumber|esAutoHScroll|wsTabstop)
+	mk(idMin, "EDIT", strconv.Itoa(a.st.DefMin), esNumber|esAutoHScroll|wsTabstop)
+	mk(idAction, "BUTTON", "打包保存 ZIP", bsOwnerDraw|wsTabstop)
+	mk(idStatus, "STATIC", "选一个导出文件，右边立刻试算", 0x0080)
+	mk(idPreview, "EDIT", "", esMultiline|esAutoVScroll|esReadOnly|wsTabstop)
+	mk(idOpen, "BUTTON", "打开文件夹", bsOwnerDraw|wsTabstop)
+	mk(idGear, "BUTTON", "设置", bsOwnerDraw|wsTabstop)
+	mk(idHelpBtn, "BUTTON", "帮助", bsOwnerDraw|wsTabstop)
+	mk(idVerChip, "BUTTON", "v"+version, bsOwnerDraw|wsTabstop)
 
-	pSendMessageW.Call(a.preview, wmSetFont, a.fontBody, 1)
-	pEnableWindow.Call(a.actionBtn, 0)
-	pEnableWindow.Call(a.openBtn, 0)
+	mk(idSBack, "BUTTON", "← 返回", bsOwnerDraw|wsTabstop)
+	mk(idSSaveAsk, "BUTTON", "每次问我", bsOwnerDraw|wsTabstop)
+	mk(idSSaveFixed, "BUTTON", "固定目录", bsOwnerDraw|wsTabstop)
+	mk(idSSaveLast, "BUTTON", "沿用上次", bsOwnerDraw|wsTabstop)
+	mk(idSPickDir, "BUTTON", "选择…", bsOwnerDraw|wsTabstop)
+	mk(idSDir, "STATIC", "", 0x0080)
+	mk(idSNameBase, "EDIT", a.st.NameBase, esAutoHScroll|wsTabstop)
+	mk(idSAddDate, "BUTTON", "文件名加日期", bsOwnerDraw|wsTabstop)
+	mk(idSAutoOpen, "BUTTON", "导出后打开文件夹", bsOwnerDraw|wsTabstop)
+	mk(idSOverwrite, "BUTTON", "同名文件直接覆盖", bsOwnerDraw|wsTabstop)
+	mk(idSDefAll, "BUTTON", "全部", bsOwnerDraw|wsTabstop)
+	mk(idSDefMe, "BUTTON", "只留我", bsOwnerDraw|wsTabstop)
+	mk(idSDefAi, "BUTTON", "只留 AI", bsOwnerDraw|wsTabstop)
+	mk(idSDefSize, "EDIT", strconv.Itoa(a.st.DefSize), esNumber|esAutoHScroll|wsTabstop)
+	mk(idSDefMin, "EDIT", strconv.Itoa(a.st.DefMin), esNumber|esAutoHScroll|wsTabstop)
+	mk(idSDefThink, "BUTTON", "", bsOwnerDraw|wsTabstop)
+	mk(idSDefDedupe, "BUTTON", "", bsOwnerDraw|wsTabstop)
+	mk(idSDefTime, "BUTTON", "", bsOwnerDraw|wsTabstop)
+	mk(idSZoom100, "BUTTON", "100%", bsOwnerDraw|wsTabstop)
+	mk(idSZoom110, "BUTTON", "110%", bsOwnerDraw|wsTabstop)
+	mk(idSZoom125, "BUTTON", "125%", bsOwnerDraw|wsTabstop)
+	mk(idSRemember, "BUTTON", "记住窗口大小和位置", bsOwnerDraw|wsTabstop)
+	mk(idSReset, "BUTTON", "恢复默认设置", bsOwnerDraw|wsTabstop)
+	mk(idSDone, "BUTTON", "完成", bsOwnerDraw|wsTabstop)
+
+	mk(idHelpBack, "BUTTON", "← 返回", bsOwnerDraw|wsTabstop)
+
+	a.roleIdx = a.st.DefRole
+	a.thinkOn = a.st.DefThink
+	a.dedupeOn = a.st.DefDedupe
+	a.timeOn = a.st.DefTime
+	a.statusCl = colMuted
+
+	if h := a.ctl[idPreview]; h != 0 {
+		pSendMessageW.Call(h, wmSetFont, a.fontBody, 1)
+	}
+	pEnableWindow.Call(a.ctl[idAction], 0)
+	pEnableWindow.Call(a.ctl[idOpen], 0)
+	a.refreshSettingsTexts()
 }
 
-func (a *app) create() {
-	logf("create: hwnd=%x", a.hwnd)
-	a.scale = a.dpiScale()
-	logf("scale=%.2f", a.scale)
-	a.buildFonts()
-	a.buildBrushes()
-	a.createChildren()
-	a.applyLayout()
-	a.fitWindow(1000, 780)
-	pDragAcceptFiles.Call(a.hwnd, 1)
-	logf("children ok")
-	if initialPath != "" {
-		a.takeFile(initialPath)
-		logf("initial file loaded: %s", initialPath)
+func (a *app) show(id int, on bool) {
+	h := a.ctl[id]
+	if h == 0 {
+		return
 	}
+	if on {
+		pShowWindow.Call(h, swShow)
+	} else {
+		pShowWindow.Call(h, swHide)
+	}
+}
+
+func (a *app) setPage(p int) {
+	a.page = p
+	mainIDs := []int{idDrop, idRoleAll, idRoleMe, idRoleAi, idChkThink, idChkDedupe, idChkTime,
+		idSize, idMin, idAction, idStatus, idPreview, idOpen, idHelpBtn, idVerChip}
+	setIDs := []int{idSBack, idSSaveAsk, idSSaveFixed, idSSaveLast, idSPickDir, idSDir, idSNameBase, idSAddDate,
+		idSAutoOpen, idSOverwrite, idSDefAll, idSDefMe, idSDefAi, idSDefSize, idSDefMin, idSDefThink, idSDefDedupe,
+		idSDefTime, idSZoom100, idSZoom110, idSZoom125, idSRemember, idSReset, idSDone}
+	for _, id := range mainIDs {
+		a.show(id, p == 0)
+	}
+	for _, id := range setIDs {
+		a.show(id, p == 1)
+	}
+	a.show(idHelpBack, p == 2)
+	if h := a.ctl[idGear]; h != 0 {
+		label := "设置"
+		if p == 1 {
+			label = "← 返回"
+		}
+		pSetWindowTextW.Call(h, uintptr(unsafe.Pointer(utf16p(label))))
+		pInvalidateRect.Call(h, 0, 1)
+	}
+	a.applyLayout()
+	pInvalidateRect.Call(a.hwnd, 0, 0)
+}
+
+func (a *app) refreshSettingsTexts() {
+	set := func(id int, s string) {
+		if h := a.ctl[id]; h != 0 {
+			pSetWindowTextW.Call(h, uintptr(unsafe.Pointer(utf16p(s))))
+		}
+	}
+	set(idSNameBase, a.st.NameBase)
+	set(idSDefSize, strconv.Itoa(a.st.DefSize))
+	set(idSDefMin, strconv.Itoa(a.st.DefMin))
+	txt := a.st.SaveDir
+	if txt == "" {
+		txt = "（未选：固定目录模式下每次都会问我）"
+	}
+	set(idSDir, txt)
+	a.repaintAll()
+}
+
+func (a *app) repaintAll() {
+	for _, id := range []int{idRoleAll, idRoleMe, idRoleAi, idChkThink, idChkDedupe, idChkTime, idAction,
+		idSSaveAsk, idSSaveFixed, idSSaveLast, idSAddDate, idSAutoOpen, idSOverwrite, idSDefAll, idSDefMe, idSDefAi,
+		idSDefThink, idSDefDedupe, idSDefTime, idSZoom100, idSZoom110, idSZoom125, idSRemember, idGear, idHelpBtn, idVerChip} {
+		if h := a.ctl[id]; h != 0 {
+			pInvalidateRect.Call(h, 0, 1)
+		}
+	}
+	pInvalidateRect.Call(a.hwnd, 0, 0)
+}
+
+// ---------- 布局 ----------
+
+func (a *app) applyLayout() {
+	put := func(id int, r rect) {
+		h := a.ctl[id]
+		if h == 0 {
+			return
+		}
+		pMoveWindow.Call(h, uintptr(r.Left), uintptr(r.Top), uintptr(r.w()), uintptr(r.h()), 1)
+	}
+	var cr rect
+	pGetClientRect.Call(a.hwnd, uintptr(unsafe.Pointer(&cr)))
+	W := cr.Right
+
+	gearW := a.s(74)
+	helpW := a.s(64)
+	verW := a.s(64)
+	gx := W - a.s(22) - verW
+	hx := gx - a.s(8) - helpW
+	gearX := hx - a.s(8) - gearW
+	put(idVerChip, rect{gx, a.s(18), gx + verW, a.s(46)})
+	put(idHelpBtn, rect{hx, a.s(18), hx + helpW, a.s(46)})
+	put(idGear, rect{gearX, a.s(18), gearX + gearW, a.s(46)})
+
+	switch a.page {
+	case 0:
+		g := a.mainGeo(cr)
+		put(idDrop, g.drop)
+		for i, id := range []int{idChkThink, idChkDedupe, idChkTime} {
+			put(id, g.opts[i])
+		}
+		put(idSize, inset(g.sizeBox, a.s(1)))
+		put(idMin, inset(g.minBox, a.s(1)))
+		put(idRoleAll, g.segBtn[0])
+		put(idRoleMe, g.segBtn[1])
+		put(idRoleAi, g.segBtn[2])
+		put(idAction, g.action)
+		put(idStatus, g.status)
+		put(idPreview, inset(g.preview, a.s(1)))
+		put(idOpen, rect{g.right.Right - a.s(22) - a.s(116), g.right.Bottom - a.s(46), g.right.Right - a.s(22), g.right.Bottom - a.s(12)})
+	case 1:
+		g := a.setGeo(cr)
+		put(idSSaveAsk, g.segSaveBtn[0])
+		put(idSSaveFixed, g.segSaveBtn[1])
+		put(idSSaveLast, g.segSaveBtn[2])
+		put(idSDir, g.dirPath)
+		put(idSPickDir, g.pick)
+		put(idSNameBase, inset(g.nameEdit, a.s(1)))
+		put(idSAddDate, g.addDate)
+		put(idSAutoOpen, g.autoOpen)
+		put(idSOverwrite, g.overwrite)
+		put(idSZoom100, g.segZoomBtn[0])
+		put(idSZoom110, g.segZoomBtn[1])
+		put(idSZoom125, g.segZoomBtn[2])
+		put(idSRemember, g.remember)
+		put(idSDefAll, g.segRoleBtn[0])
+		put(idSDefMe, g.segRoleBtn[1])
+		put(idSDefAi, g.segRoleBtn[2])
+		put(idSDefSize, inset(g.sizeEdit, a.s(1)))
+		put(idSDefMin, inset(g.minEdit, a.s(1)))
+		for i, id := range []int{idSDefThink, idSDefDedupe, idSDefTime} {
+			put(id, g.defChk[i])
+		}
+		put(idSReset, g.reset)
+		put(idSDone, g.done)
+	case 2:
+		var cr2 rect
+		pGetClientRect.Call(a.hwnd, uintptr(unsafe.Pointer(&cr2)))
+		put(idHelpBack, rect{cr2.Right - a.s(22) - a.s(140), cr2.Bottom - a.s(62), cr2.Right - a.s(22), cr2.Bottom - a.s(22)})
+	}
+}
+
+func inset(r rect, d int32) rect { return rect{r.Left + d, r.Top + d, r.Right - d, r.Bottom - d} }
+
+func (a *app) mainGeo(cr rect) mainGeo {
+	var g mainGeo
+	pad := a.s(22)
+	top := a.s(64) + a.s(14)
+	bottom := cr.Bottom - a.s(20)
+	left := rect{pad, top, pad + a.s(540), bottom}
+	right := rect{left.Right + a.s(18), top, cr.Right - pad, bottom}
+	g.left, g.right = left, right
+
+	cx := left.Left + a.s(24)
+	cw := left.w() - a.s(48)
+	y := left.Top + a.s(24)
+	g.h1 = rect{cx, y, cx + cw, y + a.s(28)}
+	y += a.s(28)
+	g.sub = rect{cx, y, cx + cw, y + a.s(42)}
+	y += a.s(42)
+	g.drop = rect{cx, y, cx + cw, y + a.s(132)}
+	y = g.drop.Bottom + a.s(14)
+	h := a.s(54)
+	gp := a.s(9)
+	for i := 0; i < 3; i++ {
+		g.opts[i] = rect{cx, y, cx + cw, y + h}
+		y += h + gp
+	}
+	y += a.s(5)
+	fw := (cw - a.s(20)) / 2
+	g.sizeLab = rect{cx, y, cx + fw, y + a.s(16)}
+	g.sizeBox = rect{cx, y + a.s(16), cx + fw, y + a.s(52)}
+	g.minLab = rect{cx + fw + a.s(20), y, cx + cw, y + a.s(16)}
+	g.minBox = rect{cx + fw + a.s(20), y + a.s(16), cx + cw, y + a.s(52)}
+	y += a.s(52) + a.s(14)
+	g.roleLab = rect{cx, y, cx + cw, y + a.s(18)}
+	g.seg = rect{cx, y + a.s(18), cx + cw, y + a.s(56)}
+	segW := (cw - a.s(8)) / 3
+	g.segBtn[0] = rect{cx + a.s(2), y + a.s(18), cx + a.s(2) + segW, y + a.s(56)}
+	g.segBtn[1] = rect{cx + a.s(4) + segW, y + a.s(18), cx + a.s(4) + 2*segW, y + a.s(56)}
+	g.segBtn[2] = rect{cx + a.s(6) + 2*segW, y + a.s(18), cx + a.s(6) + 3*segW, y + a.s(56)}
+	y += a.s(56) + a.s(16)
+	g.action = rect{cx, y, cx + cw, y + a.s(46)}
+	y += a.s(46) + a.s(8)
+	g.status = rect{cx, y, cx + cw, y + a.s(22)}
+
+	rx := right.Left + a.s(22)
+	rw := right.w() - a.s(44)
+	g.head = rect{rx, a.s(102), right.Right - a.s(22), a.s(124)}
+	tw := (rw - a.s(10)) / 2
+	th := a.s(74)
+	for i := 0; i < 4; i++ {
+		c := int32(i % 2)
+		rwRow := int32(i / 2)
+		g.statTile[i] = rect{rx + c*(tw+a.s(10)), a.s(130) + rwRow*(th+a.s(8)), 0, 0}
+		g.statTile[i].Right = g.statTile[i].Left + tw
+		g.statTile[i].Bottom = g.statTile[i].Top + th
+	}
+	g.sampleLab = rect{rx, a.s(294), right.Right - a.s(22), a.s(310)}
+	g.preview = rect{rx, a.s(314), right.Right - a.s(22), bottom - a.s(56)}
+	g.foot = rect{rx, bottom - a.s(50), right.Right - a.s(22) - a.s(124), bottom - a.s(10)}
+	return g
+}
+
+func (a *app) setGeo(cr rect) setGeo {
+	var g setGeo
+	pad := a.s(22)
+	g.card = rect{pad, a.s(80), cr.Right - pad, cr.Bottom - a.s(20)}
+	cardL := g.card.Left + a.s(24)
+	cardR := g.card.Right - a.s(24)
+	colW := (cardR - cardL - a.s(32)) / 2
+	g.col1 = cardL
+	g.col2 = cardL + colW + a.s(32)
+	T := g.card.Top
+
+	segW := (colW - a.s(8)) / 3
+	g.segSave = rect{g.col1, T + a.s(112), g.col1 + colW, T + a.s(150)}
+	g.segSaveBtn[0] = rect{g.col1 + a.s(2), T + a.s(114), g.col1 + a.s(2) + segW, T + a.s(148)}
+	g.segSaveBtn[1] = rect{g.col1 + a.s(4) + segW, T + a.s(114), g.col1 + a.s(4) + 2*segW, T + a.s(148)}
+	g.segSaveBtn[2] = rect{g.col1 + a.s(6) + 2*segW, T + a.s(114), g.col1 + a.s(6) + 3*segW, T + a.s(148)}
+	g.dirPath = rect{g.col1, T + a.s(186), g.col1 + colW - a.s(114), T + a.s(218)}
+	g.pick = rect{g.col1 + colW - a.s(110), T + a.s(186), g.col1 + colW, T + a.s(218)}
+	g.nameEdit = rect{g.col1, T + a.s(252), g.col1 + colW, T + a.s(286)}
+	g.addDate = rect{g.col1, T + a.s(294), g.col1 + colW, T + a.s(326)}
+	g.autoOpen = rect{g.col1, T + a.s(330), g.col1 + colW, T + a.s(362)}
+	g.overwrite = rect{g.col1, T + a.s(366), g.col1 + colW, T + a.s(398)}
+
+	g.segZoom = rect{g.col1, T + a.s(464), g.col1 + colW, T + a.s(502)}
+	zw := (colW - a.s(8)) / 3
+	g.segZoomBtn[0] = rect{g.col1 + a.s(2), T + a.s(466), g.col1 + a.s(2) + zw, T + a.s(500)}
+	g.segZoomBtn[1] = rect{g.col1 + a.s(4) + zw, T + a.s(466), g.col1 + a.s(4) + 2*zw, T + a.s(500)}
+	g.segZoomBtn[2] = rect{g.col1 + a.s(6) + 2*zw, T + a.s(466), g.col1 + a.s(6) + 3*zw, T + a.s(500)}
+	g.remember = rect{g.col1, T + a.s(512), g.col1 + colW, T + a.s(544)}
+
+	g.segRole = rect{g.col2, T + a.s(112), g.col2 + colW, T + a.s(150)}
+	g.segRoleBtn[0] = rect{g.col2 + a.s(2), T + a.s(114), g.col2 + a.s(2) + segW, T + a.s(148)}
+	g.segRoleBtn[1] = rect{g.col2 + a.s(4) + segW, T + a.s(114), g.col2 + a.s(4) + 2*segW, T + a.s(148)}
+	g.segRoleBtn[2] = rect{g.col2 + a.s(6) + 2*segW, T + a.s(114), g.col2 + a.s(6) + 3*segW, T + a.s(148)}
+	fw := (colW - a.s(20)) / 2
+	g.sizeEdit = rect{g.col2, T + a.s(186), g.col2 + fw, T + a.s(220)}
+	g.minEdit = rect{g.col2 + fw + a.s(20), T + a.s(186), g.col2 + colW, T + a.s(220)}
+	for i := 0; i < 3; i++ {
+		g.defChk[i] = rect{g.col2, T + a.s(254) + int32(i)*a.s(34), g.col2 + colW, T + a.s(284) + int32(i)*a.s(34)}
+	}
+	g.reset = rect{cardL, g.card.Bottom - a.s(60), cardL + a.s(180), g.card.Bottom - a.s(20)}
+	g.done = rect{cardR - a.s(180), g.card.Bottom - a.s(60), cardR, g.card.Bottom - a.s(20)}
+	return g
 }
 
 // ---------- 绘制 ----------
@@ -313,24 +650,96 @@ func (a *app) paint() {
 	g := &gfx{hdc: hdc}
 	var cr rect
 	pGetClientRect.Call(a.hwnd, uintptr(unsafe.Pointer(&cr)))
-	g.fillRect(cr, colBg)
-	lay := a.layout()
-
-	g.text("ChatClean 对话清洗", rect{lay.header.Left + a.s(20), a.s(11), lay.header.Right - a.s(320), a.s(40)},
-		a.fontTitle, colText, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.text("v"+version, rect{lay.header.Right - a.s(90), a.s(15), lay.header.Right - a.s(20), a.s(38)},
-		a.fontSmall, colFaint, dtRight|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.text("本地处理 · 文件不上传", rect{lay.header.Right - a.s(330), a.s(15), lay.header.Right - a.s(100), a.s(38)},
-		a.fontSmall, colFaint, dtRight|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.fillRect(rect{0, lay.header.Bottom - 1, cr.Right, lay.header.Bottom}, colBorder)
-
-	section := func(label string, r rect) {
-		g.text(label, r, a.fontH, colAccent, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	a.drawBackdrop(g, cr)
+	a.drawHeader(g, cr)
+	switch a.page {
+	case 0:
+		a.paintMain(g, cr)
+	case 1:
+		a.paintSettings(g, cr)
+	case 2:
+		a.paintHelp(g, cr)
 	}
-	section("① 选文件", lay.fileTitle)
-	section("② 试算", lay.statTitle)
-	section("③ 选项", lay.optTitle)
-	section("④ 预览", lay.previewTitle)
+	g.text("所有处理都在本机完成，文件不上传 · TinyTools",
+		rect{0, cr.Bottom - a.s(16), cr.Right, cr.Bottom - a.s(2)}, a.fontSmall, colFaint,
+		dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+	pEndPaint.Call(a.hwnd, uintptr(unsafe.Pointer(&ps)))
+}
+
+func (a *app) drawBackdrop(g *gfx, cr rect) {
+	top := rgbHex(0x0b111b)
+	bot := rgbHex(0x070a10)
+	bands := 48
+	bh := cr.Bottom/int32(bands) + 1
+	for i := 0; i < bands; i++ {
+		t := float64(i) / float64(bands-1)
+		g.fillRect(rect{0, int32(i) * bh, cr.Right, int32(i+1) * bh}, lerpColor(top, bot, t))
+	}
+}
+
+func (a *app) drawHeader(g *gfx, cr rect) {
+	hh := a.s(64)
+	markR := a.s(28)
+	mr := rect{a.s(22), (hh - markR) / 2, a.s(22) + markR, (hh + markR) / 2}
+	g.gradRoundRect(mr, a.s(8), colAccent, colCyan)
+	ix := mr.Left + a.s(8)
+	iy := mr.Top + a.s(8)
+	g.line(ix, iy, ix+a.s(12), iy, colInk, 2)
+	g.line(ix, iy+a.s(5), ix+a.s(12), iy+a.s(5), colInk, 2)
+	g.line(ix, iy+a.s(10), ix+a.s(8), iy+a.s(10), colInk, 2)
+
+	g.text("对话JSON清洗", rect{mr.Right + a.s(10), a.s(12), mr.Right + a.s(150), a.s(36)},
+		a.fontTitle, colText, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("C H A T C L E A N", rect{mr.Right + a.s(10), a.s(34), mr.Right + a.s(180), a.s(50)},
+		a.fontSmall, colFaint, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+
+	px := mr.Right + a.s(170)
+	pillW := a.s(90)
+	if px+pillW < a.s(560) {
+		pr := rect{px, a.s(20), px + pillW, a.s(44)}
+		g.roundRect(pr, a.s(12), colSurface, colLine)
+		g.dot(pr.Left+a.s(13), (pr.Top+pr.Bottom)/2, a.s(3), colGreen)
+		g.text("离线运行", rect{pr.Left + a.s(21), pr.Top, pr.Right - a.s(6), pr.Bottom},
+			a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	}
+	g.fillRect(rect{0, hh - 1, cr.Right, hh}, colLine)
+}
+
+func (a *app) paintMain(g *gfx, cr rect) {
+	lay := a.mainGeo(cr)
+	a.card(g, lay.left)
+	a.card(g, lay.right)
+
+	cx := lay.left.Left + a.s(24)
+	g.text("把导出的对话洗成干净的 txt", lay.h1, a.fontH1, colText, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("只留「我」和「AI」的正文，丢掉思考过程、提示语和重复段落，\n按字数分块打包成 ZIP。",
+		lay.sub, a.fontBody, colMuted, dtLeft|dtWordBreak|dtNoPrefix)
+
+	fw := (lay.left.w() - a.s(48) - a.s(20)) / 2
+	g.text("每块字数", rect{cx, lay.sizeBox.Top - a.s(16), cx + fw, lay.sizeBox.Top}, a.fontSmall,
+		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("去重门槛（字）", rect{cx + fw + a.s(20), lay.sizeBox.Top - a.s(16), cx + fw*2 + a.s(20), lay.sizeBox.Top},
+		a.fontSmall, colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("保留谁说的", rect{cx, lay.seg.Top - a.s(20), cx + a.s(200), lay.seg.Top - a.s(2)}, a.fontSmall,
+		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+
+	g.roundRect(lay.sizeBox, a.s(9), colInset, colLine)
+	g.roundRect(lay.minBox, a.s(9), colInset, colLine)
+	g.roundRect(lay.seg, a.s(11), colInset, colLine)
+	g.roundRect(lay.preview, a.s(12), colInset, colLine)
+
+	rx := lay.right.Left + a.s(22)
+	adapter, rows, kb := "—", 0, 0
+	if a.res != nil {
+		adapter, rows, kb = a.res.Adapter, a.res.Rows, a.res.SrcBytes/1024
+	}
+	aw := measureText(g.hdc, a.fontH2, adapter)
+	g.text("识别为", rect{rx, lay.head.Top, rx + a.s(50), lay.head.Bottom}, a.fontSmall, colMuted,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text(adapter, rect{rx + a.s(50), lay.head.Top, rx + a.s(56) + aw, lay.head.Bottom}, a.fontH2, colAccentL,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text(fmt.Sprintf("认出 %d 段 · 源 %d KB", rows, kb), lay.head, a.fontSmall, colMuted,
+		dtRight|dtSingleLine|dtVCenter|dtNoPrefix)
 
 	vals := []string{"0", "0", "0", "0"}
 	labels := []string{"我 · 字", "AI · 字", "思考 · 丢弃", "重复 · 删除"}
@@ -339,119 +748,484 @@ func (a *app) paint() {
 		vals = []string{fmtNum(a.res.MeChars), fmtNum(a.res.AiChars), fmtNum(a.res.ThinkChars), fmtNum(a.res.RemovedChars)}
 	}
 	for i := 0; i < 4; i++ {
-		r := lay.stats[i]
-		g.roundRect(r, a.s(10), colSurface, colBorder)
+		r := lay.statTile[i]
+		g.roundRect(r, a.s(12), colInset, colLine)
 		c := uint32(colText)
 		if warn[i] {
 			c = colWarn
 		}
-		g.text(vals[i], rect{r.Left + a.s(14), r.Top + a.s(6), r.Right - a.s(10), r.Top + a.s(44)},
+		g.text(vals[i], rect{r.Left + a.s(14), r.Top + a.s(8), r.Right - a.s(10), r.Top + a.s(48)},
 			a.fontNum, c, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-		g.text(labels[i], rect{r.Left + a.s(14), r.Top + a.s(46), r.Right - a.s(10), r.Bottom - a.s(6)},
-			a.fontSmall, colDim, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+		g.text(labels[i], rect{r.Left + a.s(14), r.Top + a.s(48), r.Right - a.s(10), r.Bottom - a.s(6)},
+			a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	}
 
-	g.roundRect(lay.preview, a.s(12), colSurface, colBorder)
-	// 数字输入框的边框：控件是 1px 内缩的，外面这圈就是它的框
-	g.roundRect(lay.sizeBox, a.s(8), colBg, colBtnB)
-	g.roundRect(lay.minBox, a.s(8), colBg, colBtnB)
-	g.text("每块字数", lay.sizeLab, a.fontSmall, colDim, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.text("去重门槛", lay.minLab, a.fontSmall, colDim, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("看一段样例（第一块开头 300 字）", lay.sampleLab, a.fontSmall, colMuted2,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 
-	pEndPaint.Call(a.hwnd, uintptr(unsafe.Pointer(&ps)))
+	foot := "选完文件，右边自动试算"
+	if a.res != nil && a.res.Foot != "" {
+		foot = a.res.Foot
+	}
+	g.text(foot, lay.foot, a.fontSmall, colMuted, dtLeft|dtWordBreak|dtNoPrefix)
 }
 
-func fmtNum(n int) string {
-	if n >= 10000 {
-		return fmt.Sprintf("%.1f 万", float64(n)/10000)
+func (a *app) paintSettings(g *gfx, cr rect) {
+	lay := a.setGeo(cr)
+	a.card(g, lay.card)
+	cx := lay.card.Left + a.s(24)
+	g.text("设置", rect{cx, a.s(92), cx + a.s(120), a.s(120)}, a.fontH1, colText,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("改完立刻生效 · 存在 settings.json", rect{cx + a.s(78), a.s(96), cx + a.s(420), a.s(118)},
+		a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+
+	group := func(x, y int32, title string) {
+		g.fillRect(rect{x, y + a.s(3), x + a.s(3), y + a.s(15)}, colAccent)
+		g.text(title, rect{x + a.s(9), y, x + a.s(300), y + a.s(19)}, a.fontH2, colText,
+			dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	}
-	return fmt.Sprintf("%d", n)
+
+	y1 := lay.card.Top + a.s(56)
+	group(lay.col1, y1, "导出")
+	g.text("ZIP 保存位置", rect{lay.col1, lay.segSave.Top - a.s(18), lay.col1 + a.s(300), lay.segSave.Top},
+		a.fontSmall, colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.roundRect(lay.segSave, a.s(11), colInset, colLine)
+	g.text("目录", rect{lay.col1, lay.dirPath.Top - a.s(16), lay.col1 + a.s(200), lay.dirPath.Top}, a.fontSmall,
+		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("文件名（默认前缀）", rect{lay.col1, lay.nameEdit.Top - a.s(16), lay.col1 + a.s(300), lay.nameEdit.Top},
+		a.fontSmall, colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.roundRect(lay.nameEdit, a.s(9), colInset, colLine)
+
+	y2 := lay.card.Top + a.s(424)
+	group(lay.col1, y2, "界面")
+	g.text("缩放", rect{lay.col1, lay.segZoom.Top - a.s(18), lay.col1 + a.s(200), lay.segZoom.Top}, a.fontSmall,
+		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.roundRect(lay.segZoom, a.s(11), colInset, colLine)
+
+	y3 := lay.card.Top + a.s(56)
+	group(lay.col2, y3, "默认参数")
+	g.text("默认档位", rect{lay.col2, lay.segRole.Top - a.s(18), lay.col2 + a.s(200), lay.segRole.Top}, a.fontSmall,
+		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.roundRect(lay.segRole, a.s(11), colInset, colLine)
+	g.text("每块字数", rect{lay.col2, lay.sizeEdit.Top - a.s(16), lay.col2 + a.s(200), lay.sizeEdit.Top}, a.fontSmall,
+		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("去重门槛（字）", rect{lay.minEdit.Left, lay.minEdit.Top - a.s(16), lay.minEdit.Left + a.s(220), lay.minEdit.Top},
+		a.fontSmall, colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.roundRect(lay.sizeEdit, a.s(9), colInset, colLine)
+	g.roundRect(lay.minEdit, a.s(9), colInset, colLine)
+	g.text("默认勾选", rect{lay.col2, lay.defChk[0].Top - a.s(18), lay.col2 + a.s(200), lay.defChk[0].Top}, a.fontSmall,
+		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+
+	ay := lay.card.Top + a.s(390)
+	group(lay.col2, ay, "关于")
+	g.text(fmt.Sprintf("版本 v%s · 原生界面 1.9", version), rect{lay.col2, ay + a.s(24), lay.col2 + a.s(430), ay + a.s(40)},
+		a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("配置 "+settingsPath(), rect{lay.col2, ay + a.s(42), lay.col2 + a.s(430), ay + a.s(58)}, a.fontSmall,
+		colFaint, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
+	g.text("日志 "+logPath(), rect{lay.col2, ay + a.s(58), lay.col2 + a.s(430), ay + a.s(74)}, a.fontSmall,
+		colFaint, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
 }
 
-func darken(c uint32) uint32 {
-	r := (c & 0xFF) * 82 / 100
-	g := ((c >> 8) & 0xFF) * 82 / 100
-	b := ((c >> 16) & 0xFF) * 82 / 100
-	return r | g<<8 | b<<16
-}
+func (a *app) paintHelp(g *gfx, cr rect) {
+	pad := a.s(22)
+	card := rect{pad, a.s(80), cr.Right - pad, cr.Bottom - a.s(78)}
+	a.card(g, card)
+	x := card.Left + a.s(28)
+	y := card.Top + a.s(22)
+	g.text("怎么用", rect{x, y, x + a.s(300), y + a.s(26)}, a.fontH1, colText,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	y += a.s(40)
 
-func (a *app) dlgText(h uintptr) string {
-	buf := make([]uint16, 256)
-	n, _, _ := pGetWindowTextW.Call(h, uintptr(unsafe.Pointer(&buf[0])), 255)
-	return syscall.UTF16ToString(buf[:n])
-}
+	steps := [][2]string{
+		{"把对话导出的文件丢进来", "JSON / Markdown / 纯文本都认；点虚线框或者直接把文件拖进窗口"},
+		{"先看试算", "右边会给出认出多少段、我/AI 各多少字、思考丢了多少、重复删了多少、切几块"},
+		{"保留谁说的", "全部 / 只留我 / 只留 AI。只留我可以攒提示词，只留 AI 可以攒语料"},
+		{"改参数立刻重算", "每块字数 200–20000，去重门槛 10–500，改完不用点按钮"},
+		{"打包保存", "默认问你存哪；在设置里可以改成固定目录，并让导出后自动打开文件夹"},
+	}
+	for i, st := range steps {
+		cy := y + a.s(10)
+		g.circle(rect{x, cy - a.s(9), x + a.s(18), cy + a.s(9)}, colInset, colLine)
+		g.text(strconv.Itoa(i+1), rect{x, cy - a.s(9), x + a.s(18), cy + a.s(9)}, a.fontSmall, colAccentL,
+			dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+		g.text(st[0], rect{x + a.s(28), y, x + a.s(560), y + a.s(20)}, a.fontBody, colText,
+			dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+		g.text(st[1], rect{x + a.s(28), y + a.s(20), card.Right - a.s(28), y + a.s(42)}, a.fontSmall, colMuted,
+			dtLeft|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
+		y += a.s(50)
+	}
 
-func (a *app) drawButton(d *drawItemStruct, primary, selected, disabled bool) {
-	g := &gfx{hdc: d.HDC}
-	r := d.RcItem
-	bg, bd, fg := uint32(colBtn), uint32(colBtnB), uint32(colText)
-	if primary || selected {
-		bg, bd = colPrimary, colPrimary2
-	}
-	if d.ItemState&0x0001 != 0 { // ODS_SELECTED
-		bg = darken(bg)
-	}
-	if disabled {
-		bg, bd, fg = colSurface, colBorder, colFaint
-	}
-	g.roundRect(r, a.s(9), bg, bd)
-	g.text(a.dlgText(d.HwndItem), r, a.fontBtn, fg, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
-}
-
-func (a *app) drawCheck(d *drawItemStruct) {
-	g := &gfx{hdc: d.HDC}
-	r := d.RcItem
-	on := false
-	switch d.CtlID {
-	case idChkThink:
-		on = a.thinkOn
-	case idChkDedupe:
-		on = a.dedupeOn
-	case idChkTime:
-		on = a.timeOn
-	}
-	box := a.s(18)
-	br := rect{r.Left, (r.Top + r.Bottom - box) / 2, r.Left + box, (r.Top + r.Bottom + box) / 2}
-	if on {
-		g.roundRect(br, a.s(4), colPrimary, colPrimary)
-		g.text("✓", br, a.fontBtn, colText, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
-	} else {
-		g.roundRect(br, a.s(4), colBg, colBtnB)
-	}
-	g.text(a.dlgText(d.HwndItem), rect{br.Right + a.s(9), r.Top, r.Right, r.Bottom}, a.fontBody, colDim,
+	tip := rect{x, y + a.s(8), card.Right - a.s(28), y + a.s(120)}
+	g.roundRect(tip, a.s(12), colTipBg, colTipLine)
+	tx := tip.Left + a.s(14)
+	tw := tip.w() - a.s(28)
+	g.text("切块规则", rect{tx, tip.Top + a.s(10), tx + tw, tip.Top + a.s(26)}, a.fontSmall, colAccentL,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("优先在段落之间切；单段超过上限才退回句号切；``` 代码块整块搬走，超字数也不拆。",
+		rect{tx, tip.Top + a.s(28), tx + tw, tip.Top + a.s(46)}, a.fontSmall, colMuted2,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("自动识别：豆包 / ChatGPT / Claude / 通用 {role, content} / Markdown / 纯文本。认不出来直接报错，不写空文件。",
+		rect{tx, tip.Top + a.s(46), tx + tw, tip.Top + a.s(64)}, a.fontSmall, colMuted2,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("键盘：Tab 换焦点，空格按下按钮或勾选，方向键滚动预览，Ctrl+A 全选。",
+		rect{tx, tip.Top + a.s(64), tx + tw, tip.Top + a.s(82)}, a.fontSmall, colMuted2,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("设置在哪：右上角「设置」，可以改 ZIP 默认位置、默认参数、缩放和窗口记忆。",
+		rect{tx, tip.Top + a.s(82), tx + tw, tip.Top + a.s(100)}, a.fontSmall, colMuted2,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 }
 
+func (a *app) card(g *gfx, r rect) { g.roundRect(r, a.s(18), colSurface, colLine) }
+
+// ---------- 自绘控件 ----------
+
 func (a *app) onDrawItem(d *drawItemStruct) {
+	g := &gfx{hdc: d.HDC}
+	r := d.RcItem
+	text := a.dlgText(d.HwndItem)
 	switch d.CtlID {
-	case idFile:
-		a.drawButton(d, false, false, false)
-	case idRoleAll:
-		a.drawButton(d, false, a.roleIdx == 0, false)
-	case idRoleMe:
-		a.drawButton(d, false, a.roleIdx == 1, false)
-	case idRoleAi:
-		a.drawButton(d, false, a.roleIdx == 2, false)
-	case idAction:
-		a.drawButton(d, true, false, a.res == nil || len(a.res.Chunks) == 0)
-	case idOpen:
-		a.drawButton(d, false, false, a.lastOut == "")
+	case idDrop:
+		a.drawDrop(g, r)
+	case idRoleAll, idRoleMe, idRoleAi:
+		sel := (d.CtlID == idRoleAll && a.roleIdx == 0) || (d.CtlID == idRoleMe && a.roleIdx == 1) ||
+			(d.CtlID == idRoleAi && a.roleIdx == 2)
+		a.drawSegBtn(g, r, text, sel, d.ItemState)
 	case idChkThink, idChkDedupe, idChkTime:
-		a.drawCheck(d)
+		on, title, desc := false, "", ""
+		switch d.CtlID {
+		case idChkThink:
+			on, title, desc = a.thinkOn, "剔除思考过程", "跳过 THINK / TIP / CONTENT_RISK 和各种 thinking、reasoning 块"
+		case idChkDedupe:
+			on, title, desc = a.dedupeOn, "智能去重", "重复出现的大段只留第一次，20 字以上才判定"
+		case idChkTime:
+			on, title, desc = a.timeOn, "保留时间戳", "导出里带时间的话，每条前面加一行时间"
+		}
+		a.drawOptRow(g, r, on, title, desc)
+	case idAction:
+		disabled := a.res == nil || len(a.res.Chunks) == 0
+		if disabled {
+			g.roundRect(r, a.s(12), rgbHex(0x161d28), colLine)
+			g.text(text, r, a.fontBtn, rgbHex(0x52627a), dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+		} else {
+			g.gradRoundRect(r, a.s(12), colAccent, colAccent2)
+			g.text(text, r, a.fontBtn, colInk, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+		}
+	case idOpen:
+		disabled := a.lastOut == ""
+		if disabled {
+			g.roundRect(r, a.s(9), colSurface, colLine)
+			g.text(text, r, a.fontSmall, colFaint, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+		} else {
+			g.roundRect(r, a.s(9), colInset, colLine)
+			g.text(text, r, a.fontSmall, colMuted, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+		}
+	case idGear, idHelpBtn, idVerChip:
+		g.roundRect(r, a.s(13), colSurface, colLine)
+		c := uint32(colMuted)
+		if d.CtlID == idVerChip {
+			c = colFaint
+		}
+		g.text(text, r, a.fontSmall, c, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+	case idSSaveAsk, idSSaveFixed, idSSaveLast:
+		sel := (d.CtlID == idSSaveAsk && a.st.SaveMode == "ask") ||
+			(d.CtlID == idSSaveFixed && a.st.SaveMode == "fixed") ||
+			(d.CtlID == idSSaveLast && a.st.SaveMode == "last")
+		a.drawSegBtn(g, r, text, sel, d.ItemState)
+	case idSDefAll, idSDefMe, idSDefAi:
+		sel := (d.CtlID == idSDefAll && a.st.DefRole == 0) || (d.CtlID == idSDefMe && a.st.DefRole == 1) ||
+			(d.CtlID == idSDefAi && a.st.DefRole == 2)
+		a.drawSegBtn(g, r, text, sel, d.ItemState)
+	case idSZoom100, idSZoom110, idSZoom125:
+		sel := (d.CtlID == idSZoom100 && a.st.Zoom == 100) || (d.CtlID == idSZoom110 && a.st.Zoom == 110) ||
+			(d.CtlID == idSZoom125 && a.st.Zoom == 125)
+		a.drawSegBtn(g, r, text, sel, d.ItemState)
+	case idSAddDate:
+		a.drawChkLine(g, r, a.st.AddDate, text)
+	case idSAutoOpen:
+		a.drawChkLine(g, r, a.st.AutoOpen, text)
+	case idSOverwrite:
+		a.drawChkLine(g, r, a.st.Overwrite, text)
+	case idSRemember:
+		a.drawChkLine(g, r, a.st.RememberWin, text)
+	case idSDefThink:
+		a.drawChkLine(g, r, a.st.DefThink, "默认勾上「剔除思考过程」")
+	case idSDefDedupe:
+		a.drawChkLine(g, r, a.st.DefDedupe, "默认勾上「智能去重」")
+	case idSDefTime:
+		a.drawChkLine(g, r, a.st.DefTime, "默认勾上「保留时间戳」")
+	case idSDone:
+		g.gradRoundRect(r, a.s(10), colAccent, colAccent2)
+		g.text(text, r, a.fontBtn, colInk, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+	case idSBack, idHelpBack, idSReset, idSPickDir:
+		g.roundRect(r, a.s(9), colInset, colLine)
+		g.text(text, r, a.fontSmall, colMuted, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 	}
 }
 
-// ---------- 状态与动作 ----------
+func (a *app) drawDrop(g *gfx, r rect) {
+	g.dashRoundRect(r, a.s(14), colDropBg, colLine2)
+	icoSize := a.s(46)
+	ic := rect{r.Left + (r.w()-icoSize)/2, r.Top + a.s(18), 0, 0}
+	ic.Right = ic.Left + icoSize
+	ic.Bottom = ic.Top + icoSize
+	g.roundRect(ic, a.s(13), colInset, colLine)
+	cx := (ic.Left + ic.Right) / 2
+	g.line(cx, ic.Top+a.s(29), cx, ic.Top+a.s(16), colAccent, 2)
+	g.line(cx-a.s(5), ic.Top+a.s(21), cx, ic.Top+a.s(16), colAccent, 2)
+	g.line(cx+a.s(5), ic.Top+a.s(21), cx, ic.Top+a.s(16), colAccent, 2)
+	g.line(ic.Left+a.s(13), ic.Top+a.s(33), ic.Right-a.s(13), ic.Top+a.s(33), colAccent, 2)
+
+	g.text("点击选择文件", rect{r.Left, ic.Bottom + a.s(8), r.Right, ic.Bottom + a.s(26)}, a.fontBtn, colText,
+		dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+	hint := "也可以直接把文件拖进来"
+	if a.path != "" {
+		hint = "换一个文件"
+	}
+	g.text(hint, rect{r.Left, ic.Bottom + a.s(26), r.Right, ic.Bottom + a.s(42)}, a.fontSmall, colMuted,
+		dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+	if a.path != "" {
+		fi, err := os.Stat(a.path)
+		size := int64(0)
+		if err == nil {
+			size = fi.Size()
+		}
+		name := fmt.Sprintf("%s · %.1f KB", filepath.Base(a.path), float64(size)/1024)
+		g.text(name, rect{r.Left + a.s(14), r.Bottom - a.s(26), r.Right - a.s(14), r.Bottom - a.s(6)},
+			a.fontMono, colAccentL, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
+	}
+}
+
+func (a *app) drawSegBtn(g *gfx, r rect, text string, sel bool, state uint32) {
+	if sel {
+		g.roundRect(r, a.s(8), colSegOn, colSegOn)
+	}
+	if state&0x0001 != 0 {
+		g.roundRect(r, a.s(8), rgbHex(0x140f08), rgbHex(0x140f08))
+	}
+	c := uint32(colMuted2)
+	if sel {
+		c = colAccentL
+	}
+	g.text(text, r, a.fontBtn, c, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+}
+
+func (a *app) drawOptRow(g *gfx, r rect, on bool, title, desc string) {
+	g.roundRect(r, a.s(11), colInset, colLine)
+	box := a.s(17)
+	br := rect{r.Left + a.s(13), r.Top + (r.h()-box)/2, 0, 0}
+	br.Right = br.Left + box
+	br.Bottom = br.Top + box
+	if on {
+		g.roundRect(br, a.s(5), colAccent, colAccent)
+		g.text("✓", br, a.fontSmall, colInk, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+	} else {
+		g.roundRect(br, a.s(5), colInset, colLine2)
+	}
+	tx := br.Right + a.s(12)
+	g.text(title, rect{tx, r.Top + a.s(7), r.Right - a.s(12), r.Top + a.s(27)}, a.fontBody, colText,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text(desc, rect{tx, r.Top + a.s(27), r.Right - a.s(12), r.Bottom - a.s(3)}, a.fontSmall, colMuted,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
+}
+
+func (a *app) drawChkLine(g *gfx, r rect, on bool, text string) {
+	box := a.s(17)
+	br := rect{r.Left, r.Top + (r.h()-box)/2, 0, 0}
+	br.Right = br.Left + box
+	br.Bottom = br.Top + box
+	if on {
+		g.roundRect(br, a.s(5), colAccent, colAccent)
+		g.text("✓", br, a.fontSmall, colInk, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+	} else {
+		g.roundRect(br, a.s(5), colInset, colLine2)
+	}
+	g.text(text, rect{br.Right + a.s(10), r.Top, r.Right, r.Bottom}, a.fontBody, colMuted,
+		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+}
+
+// ---------- 命令 ----------
+
+func (a *app) onCommand(id, code int) {
+	switch id {
+	case idGear:
+		if a.page == 1 {
+			a.commitSettings()
+			a.setPage(0)
+		} else {
+			a.setPage(1)
+		}
+	case idHelpBtn, idVerChip:
+		a.setPage(2)
+	case idHelpBack, idSBack:
+		a.setPage(0)
+	case idSDone:
+		a.commitSettings()
+		a.setPage(0)
+	case idDrop:
+		a.pickFile()
+	case idRoleAll, idRoleMe, idRoleAi:
+		switch id {
+		case idRoleAll:
+			a.roleIdx = 0
+		case idRoleMe:
+			a.roleIdx = 1
+		default:
+			a.roleIdx = 2
+		}
+		a.repaintSeg()
+		a.recompute()
+	case idChkThink:
+		a.thinkOn = !a.thinkOn
+		pInvalidateRect.Call(a.ctl[idChkThink], 0, 1)
+		a.recompute()
+	case idChkDedupe:
+		a.dedupeOn = !a.dedupeOn
+		pInvalidateRect.Call(a.ctl[idChkDedupe], 0, 1)
+		a.recompute()
+	case idChkTime:
+		a.timeOn = !a.timeOn
+		pInvalidateRect.Call(a.ctl[idChkTime], 0, 1)
+		a.recompute()
+	case idAction:
+		a.exportZip()
+	case idOpen:
+		a.openFolder()
+	case idSize, idMin:
+		if code == 0x0300 {
+			pKillTimer.Call(a.hwnd, timerRecompute)
+			pSetTimer.Call(a.hwnd, timerRecompute, 250, 0)
+		}
+	case idSSaveAsk:
+		a.st.SaveMode = "ask"
+		a.saveAndRepaint()
+	case idSSaveFixed:
+		a.st.SaveMode = "fixed"
+		a.saveAndRepaint()
+	case idSSaveLast:
+		a.st.SaveMode = "last"
+		a.saveAndRepaint()
+	case idSPickDir:
+		if d := chooseFolder(a.hwnd, "选一个默认保存 ZIP 的文件夹"); d != "" {
+			a.st.SaveDir = d
+			a.st.SaveMode = "fixed"
+			pSetWindowTextW.Call(a.ctl[idSDir], uintptr(unsafe.Pointer(utf16p(d))))
+			a.saveAndRepaint()
+		}
+	case idSAddDate:
+		a.st.AddDate = !a.st.AddDate
+		a.saveAndRepaint()
+	case idSAutoOpen:
+		a.st.AutoOpen = !a.st.AutoOpen
+		a.saveAndRepaint()
+	case idSOverwrite:
+		a.st.Overwrite = !a.st.Overwrite
+		a.saveAndRepaint()
+	case idSDefAll:
+		a.st.DefRole = 0
+		a.saveAndRepaint()
+	case idSDefMe:
+		a.st.DefRole = 1
+		a.saveAndRepaint()
+	case idSDefAi:
+		a.st.DefRole = 2
+		a.saveAndRepaint()
+	case idSDefThink:
+		a.st.DefThink = !a.st.DefThink
+		a.saveAndRepaint()
+	case idSDefDedupe:
+		a.st.DefDedupe = !a.st.DefDedupe
+		a.saveAndRepaint()
+	case idSDefTime:
+		a.st.DefTime = !a.st.DefTime
+		a.saveAndRepaint()
+	case idSZoom100:
+		a.setZoom(100)
+	case idSZoom110:
+		a.setZoom(110)
+	case idSZoom125:
+		a.setZoom(125)
+	case idSRemember:
+		a.st.RememberWin = !a.st.RememberWin
+		a.saveAndRepaint()
+	case idSReset:
+		win := [4]int32{a.st.WinX, a.st.WinY, a.st.WinW, a.st.WinH}
+		a.st = defaultSettings()
+		a.st.WinX, a.st.WinY, a.st.WinW, a.st.WinH = win[0], win[1], win[2], win[3]
+		a.roleIdx = a.st.DefRole
+		a.thinkOn, a.dedupeOn, a.timeOn = a.st.DefThink, a.st.DefDedupe, a.st.DefTime
+		a.refreshSettingsTexts()
+		a.setZoom(a.st.Zoom)
+	case idSDefSize, idSDefMin, idSNameBase:
+		if code == 0x0200 {
+			a.commitSettings()
+		}
+	}
+}
+
+func (a *app) saveAndRepaint() {
+	saveSettings(a.st)
+	a.repaintAll()
+}
+
+func (a *app) commitSettings() {
+	a.st.NameBase = strings.TrimSpace(getText(a.ctl[idSNameBase]))
+	if a.st.NameBase == "" {
+		a.st.NameBase = "对话记录_纯净版打包"
+		pSetWindowTextW.Call(a.ctl[idSNameBase], uintptr(unsafe.Pointer(utf16p(a.st.NameBase))))
+	}
+	if n := atoiDefault(getText(a.ctl[idSDefSize]), a.st.DefSize); n >= 200 && n <= 20000 {
+		a.st.DefSize = n
+	}
+	if n := atoiDefault(getText(a.ctl[idSDefMin]), a.st.DefMin); n >= 10 && n <= 500 {
+		a.st.DefMin = n
+	}
+	saveSettings(a.st)
+}
+
+func (a *app) setZoom(z int) {
+	base := float64(a.dpi) / 96.0
+	a.st.Zoom = z
+	a.zoom = z
+	a.scale = base * float64(z) / 100.0
+	a.buildFonts()
+	a.buildBrushes()
+	for _, h := range a.ctl {
+		pSendMessageW.Call(h, wmSetFont, a.fontBody, 1)
+	}
+	a.applyLayout()
+	a.fitWindow(1000, 780)
+	pInvalidateRect.Call(a.hwnd, 0, 0)
+	a.saveAndRepaint()
+}
+
+func (a *app) onDpiChanged(wParam, lParam uintptr) {
+	a.dpi = uint32(wParam & 0xFFFF)
+	a.scale = float64(a.dpi) / 96.0 * float64(a.zoom) / 100.0
+	a.buildFonts()
+	a.buildBrushes()
+	a.applyLayout()
+	r := (*rect)(unsafe.Pointer(lParam))
+	pSetWindowPos.Call(a.hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.w()), uintptr(r.h()), 0x0004)
+	pInvalidateRect.Call(a.hwnd, 0, 0)
+}
+
+// ---------- 业务 ----------
+
+func (a *app) repaintSeg() {
+	for _, id := range []int{idRoleAll, idRoleMe, idRoleAi} {
+		pInvalidateRect.Call(a.ctl[id], 0, 1)
+	}
+}
 
 func (a *app) setStatus(s string, color uint32) {
 	a.statusCl = color
-	pSetWindowTextW.Call(a.statusLabel, uintptr(unsafe.Pointer(utf16p(s))))
-	pInvalidateRect.Call(a.statusLabel, 0, 1)
+	pSetWindowTextW.Call(a.ctl[idStatus], uintptr(unsafe.Pointer(utf16p(s))))
+	pInvalidateRect.Call(a.ctl[idStatus], 0, 1)
 }
 
 func (a *app) readOpts() {
-	a.opts.Size = atoiDefault(getText(a.sizeEdit), 3000)
-	a.opts.Min = atoiDefault(getText(a.minEdit), 20)
+	a.opts.Size = atoiDefault(getText(a.ctl[idSize]), a.st.DefSize)
+	a.opts.Min = atoiDefault(getText(a.ctl[idMin]), a.st.DefMin)
 	a.opts.DropThink = a.thinkOn
 	a.opts.Dedupe = a.dedupeOn
 	a.opts.KeepTime = a.timeOn
@@ -464,28 +1238,6 @@ func (a *app) readOpts() {
 		a.opts.Role = "all"
 	}
 	a.opts.Normalize()
-}
-
-func atoiDefault(s string, def int) int {
-	n := 0
-	got := false
-	for _, c := range strings.TrimSpace(s) {
-		if c < '0' || c > '9' {
-			return def
-		}
-		n = n*10 + int(c-'0')
-		got = true
-	}
-	if !got || n == 0 {
-		return def
-	}
-	return n
-}
-
-func getText(h uintptr) string {
-	buf := make([]uint16, 512)
-	n, _, _ := pGetWindowTextW.Call(h, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
-	return syscall.UTF16ToString(buf[:n])
 }
 
 func (a *app) recompute() {
@@ -503,38 +1255,37 @@ func (a *app) recompute() {
 	if err != nil {
 		a.res = nil
 		a.setStatus("失败："+err.Error(), colErr)
-		pSetWindowTextW.Call(a.preview, uintptr(unsafe.Pointer(utf16p(""))))
-		pEnableWindow.Call(a.actionBtn, 0)
+		pSetWindowTextW.Call(a.ctl[idPreview], uintptr(unsafe.Pointer(utf16p(""))))
+		pEnableWindow.Call(a.ctl[idAction], 0)
 		a.lastOut = ""
-		pEnableWindow.Call(a.openBtn, 0)
+		pEnableWindow.Call(a.ctl[idOpen], 0)
 		pInvalidateRect.Call(a.hwnd, 0, 0)
 		return
 	}
 	a.res = res
-	pSetWindowTextW.Call(a.adapterLabel, uintptr(unsafe.Pointer(utf16p(
-		fmt.Sprintf("识别为 %s · 认出 %d 段 · 源 %d KB", res.Adapter, res.Rows, res.SrcBytes/1024)))))
-	pSetWindowTextW.Call(a.preview, uintptr(unsafe.Pointer(utf16p(res.Snippet))))
-	pSetWindowTextW.Call(a.footLabel, uintptr(unsafe.Pointer(utf16p(res.Foot))))
+	pSetWindowTextW.Call(a.ctl[idPreview], uintptr(unsafe.Pointer(utf16p(res.Snippet))))
 	if res.TotalChars == 0 {
 		a.setStatus("没有正文，换个文件或调整选项", colWarn)
-		pEnableWindow.Call(a.actionBtn, 0)
+		pEnableWindow.Call(a.ctl[idAction], 0)
 	} else {
-		a.setStatus("试算完成，可以保存 ZIP", colOK)
-		pEnableWindow.Call(a.actionBtn, 1)
+		a.setStatus(fmt.Sprintf("试算完成 · 将切 %d 块 · 正文 %d 字", len(res.Chunks), res.TotalChars), colOK)
+		pEnableWindow.Call(a.ctl[idAction], 1)
 	}
 	pInvalidateRect.Call(a.hwnd, 0, 0)
+	pInvalidateRect.Call(a.ctl[idAction], 0, 1)
 }
 
 func (a *app) pickFile() {
 	buf := make([]uint16, 4096)
 	ofn := openFileName{
-		File:    &buf[0],
-		MaxFile: uint32(len(buf)),
-		Filter:  utf16p("对话文件 (*.json;*.txt;*.md)\x00*.json;*.txt;*.md\x00所有文件 (*.*)\x00*.*\x00\x00"),
-		Title:   utf16p("选一个对话导出文件"),
-		Flags:   ofnFileMustExist | ofnPathMustExist | ofnExplorer | ofnNoChangeDir,
+		StructSize: uint32(unsafe.Sizeof(openFileName{})),
+		Owner:      a.hwnd,
+		File:       &buf[0],
+		MaxFile:    uint32(len(buf)),
+		Filter:     utf16p("对话文件 (*.json;*.txt;*.md)\x00*.json;*.txt;*.md\x00所有文件 (*.*)\x00*.*\x00\x00"),
+		Title:      utf16p("选一个对话导出文件"),
+		Flags:      ofnFileMustExist | ofnPathMustExist | ofnExplorer | ofnNoChangeDir,
 	}
-	ofn.StructSize = uint32(unsafe.Sizeof(ofn))
 	r, _, _ := pGetOpenFileNameW.Call(uintptr(unsafe.Pointer(&ofn)))
 	if r == 0 {
 		if ec, _, _ := pCommDlgExtendedError.Call(); ec != 0 {
@@ -552,60 +1303,290 @@ func (a *app) takeFile(path string) {
 	if err == nil {
 		size = fi.Size()
 	}
-	pSetWindowTextW.Call(a.pathLabel, uintptr(unsafe.Pointer(utf16p(
-		fmt.Sprintf("%s · %.1f KB", filepath.Base(path), float64(size)/1024)))))
 	if size > 32*1024*1024 {
 		a.setStatus("文件超过 32MB，可能有点慢", colWarn)
 	}
 	a.lastOut = ""
-	pEnableWindow.Call(a.openBtn, 0)
+	pEnableWindow.Call(a.ctl[idOpen], 0)
+	pInvalidateRect.Call(a.ctl[idDrop], 0, 1)
 	a.recompute()
+}
+
+func (a *app) defaultOutName() string {
+	base := strings.TrimSpace(a.st.NameBase)
+	if base == "" {
+		base = "对话记录_纯净版打包"
+	}
+	if a.st.AddDate {
+		base += "_" + time.Now().Format("20060102")
+	}
+	return base + ".zip"
 }
 
 func (a *app) exportZip() {
 	if a.res == nil || len(a.res.Chunks) == 0 {
 		return
 	}
-	buf := make([]uint16, 4096)
-	copy(buf, syscall.StringToUTF16("对话记录_纯净版打包.zip"))
-	ofn := openFileName{
-		File:      &buf[0],
-		MaxFile:   uint32(len(buf)),
-		Filter:    utf16p("ZIP 压缩包 (*.zip)\x00*.zip\x00\x00"),
-		Title:     utf16p("保存打包结果"),
-		DefExtPtr: utf16p("zip"),
-		Flags:     ofnOverwritePrompt | ofnPathMustExist | ofnExplorer | ofnNoChangeDir,
+	dir := ""
+	switch a.st.SaveMode {
+	case "fixed":
+		dir = a.st.SaveDir
+	case "last":
+		dir = a.st.LastDir
 	}
-	ofn.StructSize = uint32(unsafe.Sizeof(ofn))
-	r, _, _ := pGetSaveFileNameW.Call(uintptr(unsafe.Pointer(&ofn)))
-	if r == 0 {
-		if ec, _, _ := pCommDlgExtendedError.Call(); ec != 0 {
-			a.setStatus(fmt.Sprintf("打开保存框失败，错误码 0x%X", ec), colErr)
-		}
+	var out string
+	if dir != "" && dirExists(dir) {
+		out = uniquePath(filepath.Join(dir, a.defaultOutName()), a.st.Overwrite)
+	} else {
+		out = a.askSavePath()
+	}
+	if out == "" {
 		return
 	}
-	out := syscall.UTF16ToString(buf)
-	if !strings.HasSuffix(strings.ToLower(out), ".zip") {
-		out += ".zip"
-	}
-	a.setStatus("正在打包…", colDim)
+	a.setStatus("正在打包…", colMuted)
 	if err := core.WriteZip(out, a.res.Chunks); err != nil {
 		a.setStatus("写文件失败："+err.Error(), colErr)
 		return
 	}
 	a.lastOut = out
-	pEnableWindow.Call(a.openBtn, 1)
+	a.st.LastDir = filepath.Dir(out)
+	saveSettings(a.st)
+	pEnableWindow.Call(a.ctl[idOpen], 1)
+	pInvalidateRect.Call(a.ctl[idOpen], 0, 1)
 	a.setStatus(fmt.Sprintf("DONE · %d 块 · 已保存到 %s", len(a.res.Chunks), filepath.Base(out)), colOK)
-	pInvalidateRect.Call(a.openBtn, 0, 1)
+	if a.st.AutoOpen {
+		openInExplorer(out)
+	}
+}
+
+func (a *app) askSavePath() string {
+	buf := make([]uint16, 4096)
+	copy(buf, syscall.StringToUTF16(a.defaultOutName()))
+	initDir := a.st.LastDir
+	if initDir == "" {
+		initDir = a.st.SaveDir
+	}
+	ofn := openFileName{
+		StructSize: uint32(unsafe.Sizeof(openFileName{})),
+		Owner:      a.hwnd,
+		File:       &buf[0],
+		MaxFile:    uint32(len(buf)),
+		Filter:     utf16p("ZIP 压缩包 (*.zip)\x00*.zip\x00\x00"),
+		Title:      utf16p("保存打包结果"),
+		DefExtPtr:  utf16p("zip"),
+		InitialDir: utf16p(initDir),
+		Flags:      ofnOverwritePrompt | ofnPathMustExist | ofnExplorer | ofnNoChangeDir,
+	}
+	r, _, _ := pGetSaveFileNameW.Call(uintptr(unsafe.Pointer(&ofn)))
+	if r == 0 {
+		if ec, _, _ := pCommDlgExtendedError.Call(); ec != 0 {
+			a.setStatus(fmt.Sprintf("打开保存框失败，错误码 0x%X", ec), colErr)
+		}
+		return ""
+	}
+	out := syscall.UTF16ToString(buf)
+	if !strings.HasSuffix(strings.ToLower(out), ".zip") {
+		out += ".zip"
+	}
+	return out
 }
 
 func (a *app) openFolder() {
 	if a.lastOut == "" {
 		return
 	}
-	pShellExecuteW.Call(a.hwnd,
-		uintptr(unsafe.Pointer(utf16p("open"))),
-		uintptr(unsafe.Pointer(utf16p("explorer.exe"))),
-		uintptr(unsafe.Pointer(utf16p("/select,"+a.lastOut))),
-		0, swShow)
+	openInExplorer(a.lastOut)
+}
+
+func openInExplorer(path string) {
+	verb := utf16p("open")
+	file := utf16p(path)
+	pShellExecuteW.Call(0, uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(file)), 0, 0, swShow)
+}
+
+// ---------- 窗口位置 ----------
+
+func (a *app) restoreWindow() bool {
+	if !a.st.RememberWin || a.st.WinW < 600 || a.st.WinH < 400 {
+		return false
+	}
+	x, y := a.st.WinX, a.st.WinY
+	w, h := a.st.WinW, a.st.WinH
+	// 上次可能在副屏/分辨率变了，超出工作区就拉回来
+	var wa rect
+	ok, _, _ := pSystemParametersInfo.Call(0x0030, 0, uintptr(unsafe.Pointer(&wa)), 0)
+	if ok != 0 {
+		// 屏幕比上次小（换显示器/改缩放）时先压高度，别让窗口钻到任务栏下面
+		if maxH := wa.Bottom - wa.Top; maxH > 400 && h > maxH {
+			h = maxH
+		}
+		if maxW := wa.Right - wa.Left; maxW > 600 && w > maxW {
+			w = maxW
+		}
+		if x < wa.Left {
+			x = wa.Left
+		}
+		if y < wa.Top {
+			y = wa.Top
+		}
+		if x+w > wa.Right {
+			x = wa.Right - w
+		}
+		if y+h > wa.Bottom {
+			y = wa.Bottom - h
+		}
+		if x < wa.Left {
+			x = wa.Left
+		}
+		if y < wa.Top {
+			y = wa.Top
+		}
+	}
+	pSetWindowPos.Call(a.hwnd, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(h), 0x0004)
+	return true
+}
+
+// centerWindow 首启时窗口按逻辑 1000×780 建，缩放后尺寸变大，要重新居中
+func (a *app) centerWindow() {
+	var wa, wr rect
+	if ok, _, _ := pSystemParametersInfo.Call(0x0030, 0, uintptr(unsafe.Pointer(&wa)), 0); ok == 0 {
+		return
+	}
+	pGetWindowRect.Call(a.hwnd, uintptr(unsafe.Pointer(&wr)))
+	w, h := wr.w(), wr.h()
+	x := wa.Left + (wa.w()-w)/2
+	y := wa.Top + (wa.h()-h)/2
+	if y < wa.Top {
+		y = wa.Top
+	}
+	pSetWindowPos.Call(a.hwnd, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(h), 0x0004)
+}
+
+func (a *app) saveWindow() {
+	if !a.st.RememberWin {
+		return
+	}
+	var r rect
+	pGetWindowRect.Call(a.hwnd, uintptr(unsafe.Pointer(&r)))
+	a.st.WinX, a.st.WinY = r.Left, r.Top
+	a.st.WinW, a.st.WinH = r.w(), r.h()
+	saveSettings(a.st)
+}
+
+// ---------- 颜色回调 ----------
+
+func (a *app) onCtlColor(hdc, hwnd uintptr, isEdit bool) uintptr {
+	if isEdit {
+		pSetBkMode.Call(hdc, transparent)
+		pSetBkColor.Call(hdc, uintptr(colInset))
+		pSetTextColor.Call(hdc, uintptr(colText))
+		return a.brEdit
+	}
+	id := ctlID(hwnd)
+	pSetBkMode.Call(hdc, transparent)
+	pSetBkColor.Call(hdc, uintptr(colSurface))
+	switch id {
+	case idStatus:
+		pSetTextColor.Call(hdc, uintptr(a.statusCl))
+	case idSDir:
+		pSetTextColor.Call(hdc, uintptr(colMuted))
+	default:
+		pSetTextColor.Call(hdc, uintptr(colMuted))
+	}
+	return a.brPanel
+}
+
+// ---------- 小工具 ----------
+
+func fmtNum(n int) string {
+	if n >= 10000 {
+		return fmt.Sprintf("%.1f 万", float64(n)/10000)
+	}
+	return fmt.Sprintf("%d", n)
+}
+
+func darken(c uint32) uint32 {
+	r := (c & 0xFF) * 82 / 100
+	g := ((c >> 8) & 0xFF) * 82 / 100
+	b := ((c >> 16) & 0xFF) * 82 / 100
+	return r | g<<8 | b<<16
+}
+
+func lerpColor(a, b uint32, t float64) uint32 {
+	if t < 0 {
+		t = 0
+	}
+	if t > 1 {
+		t = 1
+	}
+	ar, ag, ab := float64(a&0xFF), float64((a>>8)&0xFF), float64((a>>16)&0xFF)
+	br, bg, bb := float64(b&0xFF), float64((b>>8)&0xFF), float64((b>>16)&0xFF)
+	return uint32(ar+(br-ar)*t) | uint32(ag+(bg-ag)*t)<<8 | uint32(ab+(bb-ab)*t)<<16
+}
+
+func (a *app) dlgText(h uintptr) string {
+	if h == 0 {
+		return ""
+	}
+	buf := make([]uint16, 512)
+	n, _, _ := pGetWindowTextW.Call(h, uintptr(unsafe.Pointer(&buf[0])), 511)
+	return syscall.UTF16ToString(buf[:n])
+}
+
+func getText(h uintptr) string {
+	if h == 0 {
+		return ""
+	}
+	buf := make([]uint16, 512)
+	n, _, _ := pGetWindowTextW.Call(h, uintptr(unsafe.Pointer(&buf[0])), 511)
+	return syscall.UTF16ToString(buf[:n])
+}
+
+func atoiDefault(s string, def int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil {
+		return def
+	}
+	return n
+}
+
+func dirExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
+}
+
+func uniquePath(p string, overwrite bool) string {
+	if overwrite {
+		return p
+	}
+	if _, err := os.Stat(p); err != nil {
+		return p
+	}
+	ext := filepath.Ext(p)
+	base := strings.TrimSuffix(p, ext)
+	for i := 1; i < 1000; i++ {
+		cand := fmt.Sprintf("%s (%d)%s", base, i, ext)
+		if _, err := os.Stat(cand); err != nil {
+			return cand
+		}
+	}
+	return p
+}
+
+func chooseFolder(owner uintptr, title string) string {
+	var bi browseInfo
+	bi.Owner = owner
+	bi.Title = utf16p(title)
+	bi.Flags = 0x00000001 | 0x00000010
+	pidl, _, _ := pSHBrowseForFolder.Call(uintptr(unsafe.Pointer(&bi)))
+	if pidl == 0 {
+		return ""
+	}
+	defer pCoTaskMemFree.Call(pidl)
+	buf := make([]uint16, 1024)
+	ok, _, _ := pSHGetPathFromIDList.Call(pidl, uintptr(unsafe.Pointer(&buf[0])))
+	if ok == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf)
 }

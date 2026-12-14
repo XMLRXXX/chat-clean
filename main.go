@@ -214,44 +214,19 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		return 0
 	case wmDpiChanged:
 		if a != nil {
-			a.dpi = uint32(wParam & 0xFFFF)
-			a.scale = float64(a.dpi) / 96.0
-			a.buildFonts()
-			a.buildBrushes()
-			a.applyLayout()
-			// 系统建议的新窗口矩形
-			r := (*rect)(unsafe.Pointer(lParam))
-			pSetWindowPos.Call(hwnd, 0, uintptr(r.Left), uintptr(r.Top), uintptr(r.w()), uintptr(r.h()), 0x0004)
-			pInvalidateRect.Call(hwnd, 0, 0)
+			a.onDpiChanged(wParam, lParam)
 		}
 		return 0
 	case wmCtlColorStatic:
-		hdc := wParam
-		id := ctlID(lParam)
-		pSetBkMode.Call(hdc, transparent)
-		pSetBkColor.Call(hdc, uintptr(colBg))
-		switch id {
-		case idStatus:
-			pSetTextColor.Call(hdc, uintptr(a.statusCl))
-			return a.brBg
-		case idPreview:
-			pSetBkColor.Call(hdc, uintptr(colBg))
-			pSetTextColor.Call(hdc, uintptr(colText))
-			return a.brEdit
-		case idAdapter:
-			pSetTextColor.Call(hdc, uintptr(colAccent))
-			return a.brBg
-		default:
-			pSetTextColor.Call(hdc, uintptr(colDim))
-			return a.brBg
+		if a != nil {
+			return a.onCtlColor(wParam, lParam, false)
 		}
 	case wmCtlColorEdit:
-		pSetBkMode.Call(wParam, transparent)
-		pSetBkColor.Call(wParam, uintptr(colBg))
-		pSetTextColor.Call(wParam, uintptr(colText))
-		return a.brEdit
+		if a != nil {
+			return a.onCtlColor(wParam, lParam, true)
+		}
 	case wmCtlColorBtn:
-		return a.brBg
+		return a.brPanel
 	case wmDrawItem:
 		d := (*drawItemStruct)(unsafe.Pointer(lParam))
 		a.onDrawItem(d)
@@ -259,46 +234,12 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	case wmCommand:
 		id := int(wParam & 0xFFFF)
 		code := int((wParam >> 16) & 0xFFFF)
-		switch id {
-		case idFile:
-			a.pickFile()
-		case idRoleAll:
-			a.roleIdx = 0
-			a.repaintSeg()
-			a.recompute()
-		case idRoleMe:
-			a.roleIdx = 1
-			a.repaintSeg()
-			a.recompute()
-		case idRoleAi:
-			a.roleIdx = 2
-			a.repaintSeg()
-			a.recompute()
-		case idChkThink:
-			a.thinkOn = !a.thinkOn
-			pInvalidateRect.Call(a.chkThink, 0, 1)
-			a.recompute()
-		case idChkDedupe:
-			a.dedupeOn = !a.dedupeOn
-			pInvalidateRect.Call(a.chkDedupe, 0, 1)
-			a.recompute()
-		case idChkTime:
-			a.timeOn = !a.timeOn
-			pInvalidateRect.Call(a.chkTime, 0, 1)
-			a.recompute()
-		case idAction:
-			a.exportZip()
-		case idOpen:
-			a.openFolder()
-		case idSize, idMin:
-			if code == 0x0300 { // EN_CHANGE
-				pKillTimer.Call(hwnd, timerID)
-				pSetTimer.Call(hwnd, timerID, 250, 0)
-			}
+		if a != nil {
+			a.onCommand(id, code)
 		}
 		return 0
 	case 0x0113: // WM_TIMER
-		pKillTimer.Call(hwnd, timerID)
+		pKillTimer.Call(hwnd, timerRecompute)
 		if a != nil {
 			a.recompute()
 		}
@@ -313,6 +254,9 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		pDragFinish.Call(wParam)
 		return 0
 	case wmClose:
+		if a != nil {
+			a.saveWindow()
+		}
 		pDestroyWindow.Call(hwnd)
 		return 0
 	case wmDestroy:
@@ -321,12 +265,6 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	}
 	r, _, _ := pDefWindowProcW.Call(hwnd, uintptr(msg), wParam, lParam)
 	return r
-}
-
-func (a *app) repaintSeg() {
-	pInvalidateRect.Call(a.roleAll, 0, 1)
-	pInvalidateRect.Call(a.roleMe, 0, 1)
-	pInvalidateRect.Call(a.roleAi, 0, 1)
 }
 
 func ctlID(h uintptr) int {

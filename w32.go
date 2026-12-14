@@ -13,6 +13,7 @@ var (
 	shell32  = syscall.NewLazyDLL("shell32.dll")
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	comdlg32 = syscall.NewLazyDLL("comdlg32.dll")
+	ole32    = syscall.NewLazyDLL("ole32.dll")
 
 	pRegisterClassExW   = user32.NewProc("RegisterClassExW")
 	pCreateWindowExW    = user32.NewProc("CreateWindowExW")
@@ -71,6 +72,20 @@ var (
 	pGetSaveFileNameW     = comdlg32.NewProc("GetSaveFileNameW")
 
 	pShellExecuteW = shell32.NewProc("ShellExecuteW")
+
+	pLineTo               = gdi32.NewProc("LineTo")
+	pMoveToEx             = gdi32.NewProc("MoveToEx")
+	pEllipse              = gdi32.NewProc("Ellipse")
+	pGetStockObject       = gdi32.NewProc("GetStockObject")
+	pSHBrowseForFolder    = shell32.NewProc("SHBrowseForFolderW")
+	pSHGetPathFromIDList  = shell32.NewProc("SHGetPathFromIDListW")
+	pCoTaskMemFree        = ole32.NewProc("CoTaskMemFree")
+	pOleInitialize        = ole32.NewProc("OleInitialize")
+	pGetWindowRect        = user32.NewProc("GetWindowRect")
+	pGetTextExtentPoint   = gdi32.NewProc("GetTextExtentPoint32W")
+	pSystemParametersInfo = user32.NewProc("SystemParametersInfoW")
+	pCreateRoundRectRgn   = gdi32.NewProc("CreateRoundRectRgn")
+	pSelectClipRgn        = gdi32.NewProc("SelectClipRgn")
 )
 
 const (
@@ -84,6 +99,11 @@ const (
 	wsExAppWindow      = 0x00040000
 	wsExControlParent  = 0x00010000
 	wsTabstop          = 0x00010000
+
+	psDot     = 2
+	psSolid   = 0
+	nullBrush = 5
+	nullPen   = 8
 
 	vkTab   = 0x09
 	vkShift = 0x10
@@ -124,6 +144,7 @@ const (
 	wmAppDone        = 0x8001
 
 	swShow    = 5
+	swHide    = 0
 	swRestore = 9
 
 	idcArrow = 32512
@@ -291,6 +312,20 @@ func (g *gfx) roundRect(r rect, radius int32, fill, border uint32) {
 	pDeleteObject.Call(pen)
 }
 
+// dashRoundRect 虚线描边的圆角矩形（投放区用）
+func (g *gfx) dashRoundRect(r rect, radius int32, fill, border uint32) {
+	br, _, _ := pCreateSolidBrush.Call(uintptr(fill))
+	pen, _, _ := pCreatePen.Call(1, 1, uintptr(border))
+	oldB, _, _ := pSelectObject.Call(g.hdc, br)
+	oldP, _, _ := pSelectObject.Call(g.hdc, pen)
+	pRoundRect.Call(g.hdc, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right), uintptr(r.Bottom),
+		uintptr(radius*2), uintptr(radius*2))
+	pSelectObject.Call(g.hdc, oldB)
+	pSelectObject.Call(g.hdc, oldP)
+	pDeleteObject.Call(br)
+	pDeleteObject.Call(pen)
+}
+
 func (g *gfx) text(s string, r rect, font uintptr, color uint32, flags uint32) {
 	old, _, _ := pSelectObject.Call(g.hdc, font)
 	pSetBkMode.Call(g.hdc, transparent)
@@ -299,4 +334,73 @@ func (g *gfx) text(s string, r rect, font uintptr, color uint32, flags uint32) {
 	pDrawTextW.Call(g.hdc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1),
 		uintptr(unsafe.Pointer(&r)), uintptr(flags))
 	pSelectObject.Call(g.hdc, old)
+}
+
+// ---------- 扩展绘制 ----------
+
+type sizeS struct{ CX, CY int32 }
+
+func (g *gfx) line(x1, y1, x2, y2 int32, color uint32, width int32) {
+	pen, _, _ := pCreatePen.Call(psSolid, uintptr(width), uintptr(color))
+	old, _, _ := pSelectObject.Call(g.hdc, pen)
+	pMoveToEx.Call(g.hdc, uintptr(x1), uintptr(y1), 0)
+	pLineTo.Call(g.hdc, uintptr(x2), uintptr(y2))
+	pSelectObject.Call(g.hdc, old)
+	pDeleteObject.Call(pen)
+}
+
+func (g *gfx) circle(r rect, fill, border uint32) {
+	br, _, _ := pCreateSolidBrush.Call(uintptr(fill))
+	pen, _, _ := pCreatePen.Call(psSolid, 1, uintptr(border))
+	ob, _, _ := pSelectObject.Call(g.hdc, br)
+	op, _, _ := pSelectObject.Call(g.hdc, pen)
+	pEllipse.Call(g.hdc, uintptr(r.Left), uintptr(r.Top), uintptr(r.Right), uintptr(r.Bottom))
+	pSelectObject.Call(g.hdc, ob)
+	pSelectObject.Call(g.hdc, op)
+	pDeleteObject.Call(br)
+	pDeleteObject.Call(pen)
+}
+
+func (g *gfx) dot(cx, cy, rad int32, color uint32) {
+	g.circle(rect{cx - rad, cy - rad, cx + rad, cy + rad}, color, color)
+}
+
+// gradRoundRect 在圆角矩形里铺横向渐变（先按圆角裁切，再一条条填色）
+func (g *gfx) gradRoundRect(r rect, radius int32, c1, c2 uint32) {
+	rgn, _, _ := pCreateRoundRectRgn.Call(uintptr(r.Left), uintptr(r.Top), uintptr(r.Right+1), uintptr(r.Bottom+1),
+		uintptr(radius*2), uintptr(radius*2))
+	pSelectClipRgn.Call(g.hdc, rgn)
+	w := r.w()
+	step := int32(3)
+	for x := int32(0); x < w; x += step {
+		t := float64(x) / float64(w)
+		if w <= 1 {
+			t = 0
+		}
+		c := lerpColor(c1, c2, t)
+		g.fillRect(rect{r.Left + x, r.Top, r.Left + x + step, r.Bottom}, c)
+	}
+	pSelectClipRgn.Call(g.hdc, 0)
+	pDeleteObject.Call(rgn)
+}
+
+// measure 用当前字体量文本宽度（像素）
+func measureText(hdc, font uintptr, s string) int32 {
+	old, _, _ := pSelectObject.Call(hdc, font)
+	u := syscall.StringToUTF16(s)
+	var sz sizeS
+	pGetTextExtentPoint.Call(hdc, uintptr(unsafe.Pointer(&u[0])), uintptr(len(u)-1), uintptr(unsafe.Pointer(&sz)))
+	pSelectObject.Call(hdc, old)
+	return sz.CX
+}
+
+type browseInfo struct {
+	Owner       uintptr
+	Root        uintptr
+	DisplayName *uint16
+	Title       *uint16
+	Flags       uint32
+	Fn          uintptr
+	Param       uintptr
+	Image       int32
 }
