@@ -29,12 +29,13 @@ Windows 单文件 exe，6.0MB。文件不出本机。
 ## 安装
 
 1. 下载 [ChatClean.exe](https://github.com/XMLRXXX/chat-clean/releases/latest/download/ChatClean.exe)
-2. **右键 → 属性 → 勾上「解除锁定」→ 确定**（不勾的话每次双击都弹「无法验证发布者」，默认按钮还是取消）
-3. 双击
+2. 双击就能用，单文件，不用装运行时
 
-窗口没有地址栏，走的是系统 Edge / Chrome 的「应用模式」。Win10 / Win11 自带 Edge，不用另外装。
+窗口是自己的原生窗口：自己的图标、自己的标题栏、任务栏里单独一个图标，不是拿浏览器套的。
 
-没买代码签名证书，Windows 提示"未知发布者"是正常的。没有 Edge / Chrome 时会自动用默认浏览器打开。
+Win10 1903 以后和 Win11 基本都自带 WebView2 运行时（装过 Office、微信、QQ 的机器一般都有）。万一没有，会自动退回系统 Edge 的应用模式，功能一样。
+
+没买代码签名证书，Windows 可能提示"未知发布者"。从 GitHub 下载的 exe 记得右键 → 属性 → 勾「解除锁定」→ 确定。
 
 真出问题看 `%LOCALAPPDATA%\TinyTools\ChatClean\run.log`。
 
