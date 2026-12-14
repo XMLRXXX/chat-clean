@@ -9,19 +9,21 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 [![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6)](https://github.com/XMLRXXX/chat-clean/releases/latest)
 [![license](https://img.shields.io/github/license/XMLRXXX/chat-clean?label=license)](LICENSE)
 
+> 同系列：[FrameGrab 视频抽帧](https://github.com/XMLRXXX/frame-grab) · [PhoneRemote 手机遥控](https://github.com/XMLRXXX/phone-remote)
+
 <img src="docs/screenshot.png" alt="主界面">
 
-> **1.9.0 把界面改回旧版的观感**：还是原生窗口（Win32 + GDI 自绘，不依赖 WebView2），但配色、卡片、虚线投放区、绿色渐变按钮全按旧网页版重画；新增「设置」页，ZIP 默认保存位置、默认参数、缩放、窗口记忆都在里面改，不用再每次弹保存框。
-> 1.8.1 打底：洗对话逻辑是 Go 重写，和旧版逐字对齐（同一份样本：20 段 / 我 272 字 / AI 3782 字 / 思考 381 字 / 重复 201 字 3 段 / 切 2 块，两版完全一致）。
+> **1.9.1 修掉了「点一下按钮就未响应」**：根因是 Go 调度器把消息循环换到了别的线程，`GetMessage` 在一个空队列上永久阻塞。加了 `runtime.LockOSThread()`，并把写设置、写 zip 都挪到后台线程。
+> 1.9.0 打底：界面按旧网页版的观感重画（Win32 + GDI 自绘，不依赖 WebView2），新增「设置」页——ZIP 默认保存位置、默认参数、缩放、窗口记忆都在里面改，不用每次弹保存框。
 > 旧界面没有删，完整留在仓库 `legacy/` 目录，随时能编回来，见下面「回退到旧界面」。
 
 ## 两个版本，怎么选
 
-| | 新版 1.9.0（默认） | 旧版 1.6.0（legacy） |
+| | 新版 1.9.1（默认） | 旧版 1.6.0（legacy） |
 |---|---|---|
 | 界面 | 本机原生窗口，深色自绘控件 | WebView2 网页外壳 |
 | 依赖 | 无，双击就跑 | 需要 WebView2 运行时（Win10 1903+ 多数自带） |
-| 体积 | 3.9MB | 9.1MB |
+| 体积 | 4.0MB | 9.1MB |
 | 功能 | 全部保留，另加拖放提示、Tab 键、命令行 `--export` | 原样 |
 | 适合 | 一般使用 | 新版有显示问题时的退路 |
 
@@ -49,7 +51,7 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 窗口 1000×780（逻辑像素，高分屏自动放大）。一页干完：左边选文件、调选项，右边看试算和预览。顶栏右边是「设置」「帮助」和版本号。
 
 ```
-┌─ ChatClean 对话清洗 ──────────────────────────────── [设置] [帮助] v1.9.0 ┐
+┌─ ChatClean 对话清洗 ──────────────────────────────── [设置] [帮助] v1.9.1 ┐
 │ ●对话JSON清洗    ● 离线运行                                              │
 ├──────────────────────────────┬───────────────────────────────────────────┤
 │ 把导出的对话洗成干净的 txt   │ 识别为 豆包            认出 20 段 · 源 11 KB│
@@ -293,7 +295,8 @@ w32.go       user32/gdi32/comdlg32/shell32 的 syscall 封装 + GDI 绘制助手
 app.go       窗口状态、布局、绘制、交互、导入导出
 main.go      入口、窗口过程、单实例、命令行
 legacy/      旧版 WebView2 实现（原样保留，可单独编译）
-web/         legacy 用的页面（在 legacy/web/）
+async.go     日志、设置落盘、打包线程、看门狗
+docs/        截图
 ```
 
 `core/core_test.go` 拿一份真实样本断言数字（豆包 / 20 段 / 272 / 3782 / 381 / 201 / 3 段 / 2 块），改逻辑前后跑一遍就知道有没有跑偏：
@@ -301,6 +304,10 @@ web/         legacy 用的页面（在 legacy/web/）
 ```bash
 go test ./core
 ```
+
+## 更新日志
+
+每个版本改了什么见 [CHANGELOG.md](CHANGELOG.md)，历史版本与下载在 [Releases](https://github.com/XMLRXXX/chat-clean/releases)。
 
 ## License
 
