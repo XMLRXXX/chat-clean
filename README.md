@@ -1,129 +1,82 @@
-# ChatClean · 对话 JSON 清洗
+# ChatClean 对话清洗
 
-把对话导出的 JSON 洗成干净的 txt：只留「我」和「AI」的正文，丢掉思考过程、TIP、安全提示和重复段落，按字数切块打包成 ZIP。
+把对话导出的 JSON 洗成干净的 txt：只留正文，去掉思考过程、系统提示和重复段，切块打包。
 
-单文件 5.2MB，双击就开。文件不出本机。
+Windows 单文件 exe，5.2MB。文件不出本机。
 
-<p align="center"><img src="docs/screenshot.png" width="880" alt="ChatClean 界面"></p>
+[![release](https://img.shields.io/github/v/release/XMLRXXX/chat-clean?label=release)](https://github.com/XMLRXXX/chat-clean/releases/latest)
+[![downloads](https://img.shields.io/github/downloads/XMLRXXX/chat-clean/total?label=downloads)](https://github.com/XMLRXXX/chat-clean/releases)
+[![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6)](https://github.com/XMLRXXX/chat-clean/releases/latest)
+[![license](https://img.shields.io/github/license/XMLRXXX/chat-clean?label=license)](LICENSE)
 
----
+<img src="docs/screenshot.png" alt="主界面">
 
-## 为什么需要它
+## 解决什么
 
-导出的对话记录保留的是完整过程：你说的话、模型回的话，还有模型的思考、系统插入的提示、内容安全审查的记录。这些字段对排查有价值，对二次使用是纯噪音。一段两万字的对话，正文可能只有八千字。
+导出的记录里有大量用不上的东西：模型的思考、系统的 TIP、内容安全审查。两万字的对话，正文可能只有八千。
 
-手工清理不现实——噪音不集中在某一处，而是散布在几百个片段里。这个工具把「留什么、丢什么」写成规则，交给程序执行。
+这些噪音不集中在某一段，而是散在几百个片段里，手删不现实。这个工具按字段筛，一分钟出结果。
 
-## 本章学习目标
+## 功能
 
-读完这一页，你应该能：
+- 只保留 `REQUEST` / `RESPONSE`，加「【我】:」「【AI】:」前缀
+- 跳过 `THINK` / `TIP` / `CONTENT_RISK`
+- **去重**：超过 20 字的段落一字不差出现多次，只留第一次
+- **分块**：按字数切（默认 3000 字一块），打包成 ZIP
 
-1. 读懂导出文件的结构，指出正文和噪音分别在哪一层
-2. 生成一份只含正文的文本包，并说出分成几块
-3. 判断什么时候该开去重、什么时候该关
+去重的门槛是 20 字，为的是放过「好的」「继续」这类正常反复出现的短句。
 
-## 一、结构与筛选
+## 安装
 
-导出的 JSON 是一棵树。最外层 `messages` 数组，每格是一轮对话；每轮里又有 `fragments` 数组，装着这一轮产生的各种片段。真正的话在 `content` 里，`type` 说明它是什么。
+1. 下载 [ChatClean.exe](https://github.com/XMLRXXX/chat-clean/releases/latest/download/ChatClean.exe)
+2. 双击
+
+同样是用系统 Edge 的「应用模式」开的无地址栏窗口，需要机器上有 Edge 或 Chrome。
+
+## 用法
+
+拖 JSON 进去 → 两个勾按需选 → 改字数（不常用）→ 点按钮 → 浏览器下载 `对话记录_纯净版打包.zip`。
+
+跑完状态行会写 `DONE · N 块 · M 字`。这个 M 有用：明显少于你以为的正文量，多半是结构不匹配，正文根本没被认出来，去查 JSON 里的 `type` 取值，别反复重跑。
+
+## 认识的格式
 
 ```json
 {
   "messages": [
     { "fragments": [
-        { "type": "REQUEST",  "content": "帮我写一段开场白" },
-        { "type": "THINK",    "content": "用户需要……" },
-        { "type": "RESPONSE", "content": "当然可以。……" }
+        { "type": "REQUEST",  "content": "..." },
+        { "type": "THINK",    "content": "..." },
+        { "type": "RESPONSE", "content": "..." }
     ]}
   ]
 }
 ```
 
-这棵树的意义是：**「是什么」和「说了什么」被分开了**。清理只需按标签筛，不需要理解文字。判断依据是字段，不是语义。
+结构对不上会提示解析失败，不会写出空文件骗你。
 
-代价是结构一变（比如 `fragments` 改名），按字段筛的代码就整段失效。所以工具在解析失败时明确报错，不「尽力猜」——猜错的结果是导出一份空文件，比报错更糟。
+## 常见问题
 
-## 二、三个处理动作
+**结果只有一块、字数很少。**
+`type` 的取值不是 `REQUEST` / `RESPONSE`，或者正文不在 `content` 里。打开 JSON 看一个片段就知道了。
 
-**只取正文**：保留 `REQUEST` 与 `RESPONSE`，分别加「【我】:」「【AI】:」前缀；跳过 `THINK` / `TIP` / `CONTENT_RISK`。
+**去重会不会把我正常的内容删掉。**
+只删 20 字以上、并且一字不差的整段重复。改过一个字就不算重复。
 
-**智能去重**：反复修改会有多份近乎相同的内容。工具按段落判重，单位是「被两个换行隔开的段落」，并且只对**超过 20 字**的段落生效。这个门槛是保护短句——「好的」「继续」在长对话里出现几十次是正常的。
+**块被切在句子中间。**
+是按字符数硬切的，会切断句子和代码块。要按段落切，得改代码里分块那一段：先按段落切小单元，再往里累加。
 
-**分块打包**：按字数硬切，默认每 3000 字一块，命名成 `纯净对话_区块1.txt`，压成一个 ZIP。3000 是「一次能读完、又不至于碎成几十份」的折中，不是固定真理。
+**文件会不会被上传。**
+不会。纯前端处理，不上传，不联网。
 
-```mermaid
-flowchart LR
-    A[JSON] --> B[遍历 messages]
-    B --> C{type}
-    C -- REQUEST --> D[加【我】]
-    C -- RESPONSE --> E[加【AI】]
-    C -- THINK/TIP/CONTENT_RISK --> F[丢弃]
-    D --> G[按空行切段]
-    E --> G
-    G --> H[20 字以上重复段落只留一次]
-    H --> I[按字数切块]
-    I --> J[ZIP]
-```
-
-## 三、示范操作
-
-**1. 拖入 JSON。** 预期：显示文件名与大小，状态从 `WAITING` 变 `READY`。
-
-**2. 确认两个勾都选中。** 默认就是选中的。
-
-**3. 点「提取 · 清洗 · 打包 ZIP」。** 预期：状态依次闪过「解析」「去重」「打包」，浏览器下载 `对话记录_纯净版打包.zip`，最后一行变成 `DONE · N 块 · M 字`。
-
-这行状态是自检依据。M 明显小于预期，说明筛得太狠，通常不是工具坏了，而是结构不匹配——去查 `type` 的取值，而不是反复重跑。
-
-**4. 解压核对。** 预期：若干个 `纯净对话_区块N.txt`，开头是「【我】:」，全文没有「思考过程」字样。
-
-## 四、练习
-
-**引导练习**：同一份文件，开去重和关去重各跑一次，比较字数差，解释差值来自哪里。
-
-<details><summary>提示 1（方向）</summary>
-
-差值不会平均分布在全篇，它集中在某一类段落上。
-
-</details>
-
-<details><summary>完整解答</summary>
-
-1. 默认设置跑一次，记下字数 M1（开去重）。
-2. 取消勾选「智能去重」再跑，记下 M2。
-3. 差值 D = M2 − M1。
-
-差值的来源：反复修改时被整段重写的段落，在文件里留下了多个一字不差的副本，去重后只留第一次。若 D = 0，说明这份记录里没有整段重复，不代表去重失效。
-
-验证：挑一个长段落，在 M2 的结果里能搜到两处以上，在 M1 里只有一处。
-
-</details>
-
-**独立练习**：
-
-1. 结果是 `DONE · 1 块 · 812 字`，但原对话有两万字。最可能的原因是什么？该查什么、不该做什么？
-2. 分块按字符硬切，不考虑句子边界，会带来什么问题？要改成段落边界，实现上改哪一步？
-
-<details><summary>参考答案</summary>
-
-1. 结构不匹配——`type` 的取值不是 `REQUEST` / `RESPONSE`，或正文不在 `content` 字段。该打开 JSON 看一个片段的真实结构；不该反复重跑，也不该去调「每块字数」（问题在筛选，不在分块）。
-2. 会切断句子、截断代码块与表格、跨块段落检索不到。改法在最后一步：先按段落切成小单元，再累加装箱，超过上限就收口；代价是块大小在上限附近浮动。
-
-</details>
-
-## 五、构建
+## 自己编译
 
 ```bash
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
   go build -trimpath -ldflags "-s -w -H=windowsgui" -o ChatClean.exe .
 ```
 
-前端用 FileReader + JSZip + FileSaver，全部离线内置在 `web/vendor/`，不加载任何 CDN 资源。
-
-## 六、边界
-
-- 只认 `messages[].fragments[]` 这种结构；结构不同会明确报错
-- 去重是完全匹配，不做近似判断——改一个字就不算重复
-- 依赖系统的 Edge 或 Chrome
+前端用 FileReader + JSZip + FileSaver，库都放在 `web/vendor/`，不加载 CDN。
 
 ## License
 
