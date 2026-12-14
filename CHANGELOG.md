@@ -1,3 +1,15 @@
+# 1.8.1
+
+## 修「点选择文件就卡死」
+`OPENFILENAMEW` 结构体漏了一个字段（`nFileExtension`），导致 `lStructSize` 传成 160，而 Windows 只认 152，
+`GetOpenFileNameW` 直接不返回，整个窗口就挂成「未响应」。补上字段后结构 152 字节、各字段偏移和 SDK 一致
+（Flags 96 / nFileOffset 100 / lpstrDefExt 104 / FlagsEx 148），选择和保存两个对话框都正常弹。
+顺手把路径缓冲从 1024 加到 4096，长路径不再被截。
+
+## 对话框失败不再静默
+`GetOpenFileNameW` / `GetSaveFileNameW` 返回 0 时读 `CommDlgExtendedError`，有错就在状态行写错误码，
+不用再靠猜。
+
 # 1.8.0
 
 ## 界面从网页外壳换成本机原生窗口

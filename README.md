@@ -11,12 +11,12 @@ Windows 单文件 exe，约 3.9MB，不装运行时、不联网、不上传。
 
 <img src="docs/screenshot.png" alt="主界面">
 
-> **1.8.0 换了界面技术**：从 WebView2 网页外壳改成本机原生窗口（Win32 + GDI 自绘），不依赖 WebView2 运行时，冷启动更快、内存更低、体积从 9MB 降到 3.9MB。洗对话的逻辑重写成 Go，和旧版逐字对齐（同一份样本：20 段 / 我 272 字 / AI 3782 字 / 思考 381 字 / 重复 201 字 3 段 / 切 2 块，两版完全一致）。
+> **1.8.1 换了界面技术**：从 WebView2 网页外壳改成本机原生窗口（Win32 + GDI 自绘），不依赖 WebView2 运行时，冷启动更快、内存更低、体积从 9MB 降到 3.9MB。洗对话的逻辑重写成 Go，和旧版逐字对齐（同一份样本：20 段 / 我 272 字 / AI 3782 字 / 思考 381 字 / 重复 201 字 3 段 / 切 2 块，两版完全一致）。
 > 旧界面没有删，完整留在仓库 `legacy/` 目录，随时能编回来，见下面「回退到旧界面」。
 
 ## 两个版本，怎么选
 
-| | 新版 1.8.0（默认） | 旧版 1.6.0（legacy） |
+| | 新版 1.8.1（默认） | 旧版 1.6.0（legacy） |
 |---|---|---|
 | 界面 | 本机原生窗口，深色自绘控件 | WebView2 网页外壳 |
 | 依赖 | 无，双击就跑 | 需要 WebView2 运行时（Win10 1903+ 多数自带） |
@@ -48,7 +48,7 @@ Windows 单文件 exe，约 3.9MB，不装运行时、不联网、不上传。
 窗口 1000×780（逻辑像素，高分屏自动放大），左边设置、右边看结果。
 
 ```
-┌─ ChatClean 对话清洗 ─────────────────────────── 本地处理·文件不上传  v1.8.0 ┐
+┌─ ChatClean 对话清洗 ─────────────────────────── 本地处理·文件不上传  v1.8.1 ┐
 │ ① 选文件   [选择文件]  sample.json · 11.4 KB                               │
 │ ② 试算     ┌ 272 ┐ ┌ 3782 ┐                                                │
 │            │ 我·字│ │ AI·字│           ④ 预览（只读，首块前 300 字）       │
@@ -169,12 +169,15 @@ ChatClean.exe --clean              清掉日志和缓存目录
 **新版界面字有点糊 / 位置不对。**
 先看系统缩放是不是非整数（125%、175%）。整数倍（100/150/200）没问题；非整数倍下 GDI 自绘会有半像素误差，能看清就先用，觉得别扭就换 `ChatClean-legacy.exe`，功能一样。
 
+**点「选择文件」没反应 / 窗口卡住。**
+1.8.0 有这个毛病：文件对话框的结构体少写了一个字段，`lStructSize` 传成 160（正确 152），Windows 直接不认，窗口就卡在等对话框返回。1.8.1 修了，并加了错误码提示——再出问题底部会写 `打开选择框失败，错误码 0x...`，把这个码发出来就行。
+
 **杀软报毒。**
 没签名、Go 编译的程序常被误判。1.5.2 起就不加 `-s -w` 剥符号表了（剥了更容易被判「代码混淆器」）。加白名单即可。
 
 ## 自己编译
 
-原生版（1.8.0）：
+原生版（1.8.1）：
 
 ```bash
 # 需要 Go 1.21+，以及 goversioninfo（生成图标/清单/版本资源）
@@ -182,7 +185,7 @@ go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@latest
 goversioninfo -64 -o rsrc_windows_amd64.syso -icon icon.ico -manifest app.manifest versioninfo.json
 
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags "-H=windowsgui -X main.version=1.8.0" -o ChatClean.exe .
+  go build -trimpath -ldflags "-H=windowsgui -X main.version=1.8.1" -o ChatClean.exe .
 ```
 
 旧版（WebView2）：

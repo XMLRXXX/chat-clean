@@ -526,7 +526,7 @@ func (a *app) recompute() {
 }
 
 func (a *app) pickFile() {
-	buf := make([]uint16, 1024)
+	buf := make([]uint16, 4096)
 	ofn := openFileName{
 		File:    &buf[0],
 		MaxFile: uint32(len(buf)),
@@ -537,6 +537,9 @@ func (a *app) pickFile() {
 	ofn.StructSize = uint32(unsafe.Sizeof(ofn))
 	r, _, _ := pGetOpenFileNameW.Call(uintptr(unsafe.Pointer(&ofn)))
 	if r == 0 {
+		if ec, _, _ := pCommDlgExtendedError.Call(); ec != 0 {
+			a.setStatus(fmt.Sprintf("打开选择框失败，错误码 0x%X", ec), colErr)
+		}
 		return
 	}
 	a.takeFile(syscall.UTF16ToString(buf))
@@ -563,19 +566,22 @@ func (a *app) exportZip() {
 	if a.res == nil || len(a.res.Chunks) == 0 {
 		return
 	}
-	buf := make([]uint16, 1024)
+	buf := make([]uint16, 4096)
 	copy(buf, syscall.StringToUTF16("对话记录_纯净版打包.zip"))
 	ofn := openFileName{
-		File:    &buf[0],
-		MaxFile: uint32(len(buf)),
-		Filter:  utf16p("ZIP 压缩包 (*.zip)\x00*.zip\x00\x00"),
-		Title:   utf16p("保存打包结果"),
-		DefExt:  utf16p("zip"),
-		Flags:   ofnOverwritePrompt | ofnPathMustExist | ofnExplorer | ofnNoChangeDir,
+		File:      &buf[0],
+		MaxFile:   uint32(len(buf)),
+		Filter:    utf16p("ZIP 压缩包 (*.zip)\x00*.zip\x00\x00"),
+		Title:     utf16p("保存打包结果"),
+		DefExtPtr: utf16p("zip"),
+		Flags:     ofnOverwritePrompt | ofnPathMustExist | ofnExplorer | ofnNoChangeDir,
 	}
 	ofn.StructSize = uint32(unsafe.Sizeof(ofn))
 	r, _, _ := pGetSaveFileNameW.Call(uintptr(unsafe.Pointer(&ofn)))
 	if r == 0 {
+		if ec, _, _ := pCommDlgExtendedError.Call(); ec != 0 {
+			a.setStatus(fmt.Sprintf("打开保存框失败，错误码 0x%X", ec), colErr)
+		}
 		return
 	}
 	out := syscall.UTF16ToString(buf)

@@ -66,8 +66,9 @@ var (
 	pDeleteObject     = gdi32.NewProc("DeleteObject")
 	pRoundRect        = gdi32.NewProc("RoundRect")
 
-	pGetOpenFileNameW = comdlg32.NewProc("GetOpenFileNameW")
-	pGetSaveFileNameW = comdlg32.NewProc("GetSaveFileNameW")
+	pCommDlgExtendedError = comdlg32.NewProc("CommDlgExtendedError")
+	pGetOpenFileNameW     = comdlg32.NewProc("GetOpenFileNameW")
+	pGetSaveFileNameW     = comdlg32.NewProc("GetSaveFileNameW")
 
 	pShellExecuteW = shell32.NewProc("ShellExecuteW")
 )
@@ -221,8 +222,8 @@ type openFileName struct {
 	Title         *uint16
 	Flags         uint32
 	FileOffset    uint16
-	FileExtension *uint16
-	DefExt        *uint16
+	FileExtension uint16
+	DefExtPtr     *uint16
 	CustData      uintptr
 	FnHook        uintptr
 	TemplateName  *uint16
