@@ -20,7 +20,7 @@
       radial-gradient(900px 520px at 15% -8%,rgba(52,211,153,.10),transparent 62%),
       radial-gradient(760px 460px at 88% 0%,rgba(56,189,248,.08),transparent 62%),
       var(--bg);
-    padding:0 22px 80px;
+    padding:0 22px 28px;
   }
   .appbar{display:flex;align-items:center;justify-content:space-between;
     max-width:1080px;margin:0 auto;padding:18px 4px 14px}
@@ -80,6 +80,36 @@
   .status{margin-top:14px;font-size:12.5px;color:var(--muted);text-align:center;min-height:20px;
     font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap;line-height:1.5}
 
+  .seg{display:flex;gap:6px;background:#0c1219;border:1px solid var(--line);border-radius:11px;
+    padding:4px;margin-bottom:9px}
+  .seg button{flex:1;border:none;background:transparent;color:#8296ad;font:600 12.5px/1 inherit;
+    padding:9px 6px;border-radius:8px;cursor:pointer;transition:.15s}
+  .seg button:hover{color:#dbe7f5}
+  .seg button.on{background:rgba(52,211,153,.14);color:#8ff3c8}
+
+  .side{display:flex;flex-direction:column;gap:18px;min-width:0}
+  .result{border:1px solid var(--line);border-radius:18px;background:var(--surface);
+    padding:18px 18px 16px;display:none;box-shadow:0 24px 60px -40px #000}
+  .result.on{display:block}
+  .rhead{display:flex;justify-content:space-between;align-items:center;font-size:12px;
+    color:#9fb0c4;margin-bottom:10px;gap:10px}
+  .rhead b{color:#8ff3c8;font-family:ui-monospace,Consolas,monospace;font-weight:600}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .stat{background:#0c1219;border:1px solid var(--line);border-radius:10px;padding:9px 4px;text-align:center;min-width:0}
+  .stat b{display:block;font-size:14px;color:#e7eef8;font-family:ui-monospace,Consolas,monospace}
+  .stat span{font-size:10px;color:var(--muted);white-space:nowrap}
+  .stat.warn b{color:#fbbf24}
+  .snipbox{margin-top:10px}
+  .snipbox summary{cursor:pointer;font-size:11.5px;color:#7d8ca2;list-style:none;user-select:none}
+  .snipbox summary::-webkit-details-marker{display:none}
+  .snipbox summary::before{content:"▸ ";color:var(--accent)}
+  .snipbox[open] summary::before{content:"▾ "}
+  .snipbox summary:hover{color:#b6c4d6}
+  .snip{margin-top:8px;max-height:170px;overflow:auto;white-space:pre-wrap;word-break:break-word;
+    font:12px/1.65 ui-monospace,Consolas,monospace;color:#9fb0c4;background:#0a0f16;
+    border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+  .rfoot{margin-top:8px;font-size:11.5px;color:var(--muted);line-height:1.6}
+
   aside h3{font-size:13px;font-weight:650;color:#b6c4d6;margin-bottom:12px;letter-spacing:.2px}
   aside h3::before{content:"";display:inline-block;width:3px;height:11px;border-radius:2px;
     background:var(--accent);margin-right:8px;vertical-align:-1px}
@@ -106,7 +136,7 @@
     <span class="mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M7 8h10M7 12h7M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg></span>
     <span>对话JSON清洗</span><span class="en">ChatClean</span>
   </div>
-  <div class="meta"><span class="pill dot">离线运行</span><span class="pill" id="verChip">v1.5.2</span></div>
+  <div class="meta"><span class="pill dot">离线运行</span><span class="pill" id="verChip">v—</span></div>
 </header>
 
 <div class="wrap">
@@ -147,26 +177,56 @@
         <label>每块字数</label>
         <input type="number" id="chunkSize" value="3000" min="200" max="20000" step="100">
       </div>
+      <div class="field">
+        <label>去重门槛（字）</label>
+        <input type="number" id="dedupeMin" value="20" min="10" max="500" step="10">
+      </div>
     </div>
 
-    <button class="go" id="actionBtn">提取 · 清洗 · 打包 ZIP</button>
+    <label style="display:block;font-size:11px;color:#8296ad;letter-spacing:.6px;text-transform:uppercase;font-weight:600;margin-bottom:6px">保留谁说的</label>
+    <div class="seg" id="roleSeg">
+      <button data-v="all" class="on">全部</button>
+      <button data-v="me">只留我</button>
+      <button data-v="ai">只留 AI</button>
+    </div>
+
+    <button class="go" id="actionBtn">打包下载 ZIP</button>
     <div class="status" id="status">WAITING</div>
+
   </section>
 
+  <div class="side">
   <aside class="card">
     <h3>怎么用</h3>
     <ol class="steps">
       <li>把 <b>对话导出的文件</b>丢进来，JSON / Markdown / 纯文本都认</li>
-      <li>要留思考过程就把勾去掉</li>
-      <li>每块字数默认 <b>3000</b>，按段落边界切，不会切在句子中间</li>
-      <li>点按钮，浏览器直接下载 <b>对话记录_纯净版打包.zip</b></li>
+      <li>右边先<b>试算</b>：认出多少段、我/AI 各多少字、丢了什么</li>
+      <li>「保留谁说的」三档按需选，<b>只留我</b>可以攒提示词，<b>只留 AI</b> 可以攒语料</li>
+      <li>每块字数、去重门槛都能改，改完立刻重算</li>
+      <li>点「打包下载 ZIP」，得到 <b>对话记录_纯净版打包.zip</b></li>
     </ol>
     <div class="tip">
+      <b>切块规则：</b>优先在段落之间切；单段超长时退回句号切；<code>```</code> 代码块整块搬走，宁可贵一块也不拆开。
+      <div style="height:8px"></div>
       <b>自动识别格式：</b>豆包、ChatGPT、Claude、以及通用的 <code>{role, content}</code> 结构。
       认不出来会告诉你识别到了哪些字段，并提供按纯文本清洗的保底方案，不会写坏你的文件。
       <div class="tags"><span class="tag">豆包</span><span class="tag">ChatGPT</span><span class="tag">Claude</span><span class="tag">Kimi / 通义 / DeepSeek</span><span class="tag">Markdown</span><span class="tag">纯文本</span></div>
     </div>
   </aside>
+    <div class="result" id="result">
+      <div class="rhead"><span>识别为 <b id="rAdapter">—</b></span><span id="rCount"></span></div>
+      <div class="stats">
+        <div class="stat"><b id="sMe">0</b><span>我 · 字</span></div>
+        <div class="stat"><b id="sAi">0</b><span>AI · 字</span></div>
+        <div class="stat" id="sThinkBox"><b id="sThink">0</b><span>思考 · 丢弃</span></div>
+        <div class="stat" id="sDupBox"><b id="sDup">0</b><span>重复 · 删除</span></div>
+      </div>
+      <details class="snipbox"><summary>看一段样例</summary>
+        <div class="snip" id="rSnippet"></div>
+      </details>
+      <div class="rfoot" id="rFoot"></div>
+    </div>
+  </div>
 </div>
 
 <div class="foot">所有处理都在本机浏览器完成，文件不上传 · TinyTools</div>
@@ -322,77 +382,130 @@ function fmtTs(v){
   return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/* ---------- 组装成文本 ---------- */
-function render(rows, opts){
-  const lines = [];
+/* ---------- 组装成块：标题 / 每条消息一整块 ---------- */
+function buildBlocks(rows, opts){
+  const blocks = [];
   rows.forEach(r => {
-    if (r.title) { lines.push(`〇 ${r.title}`); lines.push(''); return; }
-    if (r.think && opts.dropThink) return;
-    if (!r.text) return;
-    if (r.think) { lines.push('〔思考过程〕'); lines.push(r.text); lines.push(''); return; }
-    const who = r.role === ROLE_USER ? '【我】' : '【AI】';
-    if (opts.keepTime && r.time) lines.push(`〔${fmtTs(r.time) || r.time}〕`);
-    lines.push(who + ':');
-    lines.push(r.text);
-    lines.push('');
-  });
-  return lines;
-}
-
-/* ---------- 按段落切块，不切断句子 ---------- */
-function chunkLines(lines, size){
-  const chunks = [];
-  let cur = [], curLen = 0;
-
-  const pushOut = () => { if (cur.length) { chunks.push(cur.join('\n')); cur = []; curLen = 0; } };
-
-  lines.forEach(line => {
-    if (line === '') {
-      if (cur.length) { cur.push(''); curLen += 1; }
+    if (r.title) { blocks.push({ text: '〇 ' + r.title }); return; }
+    if (r.think) {
+      if (!opts.dropThink) blocks.push({ text: '〔思考过程〕\n' + r.text });
       return;
     }
-    if (line.length > size) {
-      pushOut();
-      let rest = line;
+    if (!r.text) return;
+    // 纯文本没有角色，筛选对它不生效，不然会整篇被丢掉
+    if (r.role && opts.role === 'me' && r.role !== ROLE_USER) return;
+    if (r.role && opts.role === 'ai' && r.role !== ROLE_AI) return;
+    const head = r.role === ROLE_USER ? '【我】:' : '【AI】:';
+    const time = (opts.keepTime && r.time) ? `〔${fmtTs(r.time) || r.time}〕\n` : '';
+    blocks.push({ text: time + head + '\n' + r.text });
+  });
+  return blocks;
+}
+
+/* ---------- 去重：按角色 + 段落判重，返回删了多少 ---------- */
+function normKey(s){
+  return s.replace(/[ \t\u3000]+/g, ' ').replace(/\s*\n\s*/g, '\n').trim();
+}
+
+function dedupeRows(rows, minLen){
+  const seen = new Set();
+  let removedChars = 0, removedParas = 0;
+  const out = [];
+
+  rows.forEach(r => {
+    if (r.title || r.think || !r.text) { out.push(r); return; }
+    const kept = [];
+    r.text.split(/\n{2,}/).forEach(p => {
+      const t = p.trim();
+      if (!t) return;
+      if (t.length >= minLen) {
+        const key = r.role + '|' + normKey(t);
+        if (seen.has(key)) { removedChars += t.length; removedParas++; return; }
+        seen.add(key);
+      }
+      kept.push(t);
+    });
+    if (kept.length) out.push(Object.assign({}, r, { text: kept.join('\n\n') }));
+  });
+
+  return { rows: out, removedChars, removedParas };
+}
+
+/* ---------- 切块：先按 ``` 围栏分段，代码块整块不拆 ---------- */
+function splitLong(text, size){
+  const lines = text.split('\n');
+  const segs = [];
+  let buf = [], code = null;
+
+  lines.forEach(ln => {
+    if (/^\s*```/.test(ln)) {
+      if (code === null) {
+        if (buf.length) { segs.push({ code: false, text: buf.join('\n') }); buf = []; }
+        code = [ln];
+      } else {
+        code.push(ln);
+        segs.push({ code: true, text: code.join('\n') });
+        code = null;
+      }
+      return;
+    }
+    if (code !== null) code.push(ln); else buf.push(ln);
+  });
+  if (code !== null) segs.push({ code: true, text: code.join('\n') });   // 没闭合也整段留下
+  if (buf.length) segs.push({ code: false, text: buf.join('\n') });
+
+  const units = [];
+  segs.forEach(s => {
+    if (s.code) { units.push({ code: true, text: s.text }); return; }
+    s.text.split(/\n{2,}/).forEach(p => {
+      let rest = p.trim();
+      if (!rest) return;
       while (rest.length > size) {
         let cut = rest.lastIndexOf('。', size);
+        if (cut < size * 0.5) cut = rest.lastIndexOf('\n', size);
         if (cut < size * 0.5) cut = rest.lastIndexOf('，', size);
         if (cut < size * 0.5) cut = size;
-        chunks.push(rest.slice(0, cut + 1));
+        units.push({ code: false, text: rest.slice(0, cut + 1) });
         rest = rest.slice(cut + 1);
       }
-      if (rest) { cur.push(rest); curLen = rest.length; }
-      return;
-    }
-    if (curLen + line.length + 1 > size) pushOut();
-    cur.push(line);
-    curLen += line.length + 1;
+      if (rest.trim()) units.push({ code: false, text: rest });
+    });
   });
-  pushOut();
-  return chunks.filter(c => c.trim());
+
+  const out = [];
+  let cur = [], curLen = 0;
+  const flush = () => { if (cur.length) { out.push(cur.join('\n\n')); cur = []; curLen = 0; } };
+
+  units.forEach(u => {
+    if (curLen && curLen + u.text.length + 2 > size) flush();
+    if (u.code && u.text.length > size) { flush(); out.push(u.text); return; }
+    cur.push(u.text); curLen += u.text.length + 2;
+  });
+  flush();
+  return out;
 }
 
-/* ---------- 去重 ---------- */
-function dedupe(lines){
-  const seen = new Set();
-  const out = [];
-  let buf = [];
-  const flush = () => {
-    if (!buf.length) return;
-    const block = buf.join('\n').trim();
-    buf = [];
-    if (!block) return;
-    const key = block.replace(/[ \t\u3000]+/g, ' ').replace(/\s*\n\s*/g, '\n');
-    if (block.length >= 20) {
-      if (seen.has(key)) return;   // 整段重复，直接丢掉
-      seen.add(key);
+function chunkBlocks(blocks, size){
+  const chunks = [];
+  let cur = [], curLen = 0;
+  const flush = () => { if (cur.length) { chunks.push(cur.join('\n\n')); cur = []; curLen = 0; } };
+
+  blocks.forEach(b => {
+    const t = b.text;
+    if (t.length <= size) {
+      if (curLen && curLen + t.length + 2 > size) flush();
+      cur.push(t); curLen += t.length + 2;
+      return;
     }
-    out.push(block, '');
-  };
-  lines.forEach(l => { if (l === '') flush(); else buf.push(l); });
+    flush();
+    const pieces = splitLong(t, size);
+    pieces.forEach((p, i) => {
+      if (i < pieces.length - 1) chunks.push(p);
+      else { cur.push(p); curLen = p.length; }
+    });
+  });
   flush();
-  while (out.length && out[out.length - 1] === '') out.pop();
-  return out;
+  return chunks.filter(c => c.trim());
 }
 
 /* ---------- 交互 ---------- */
@@ -401,7 +514,16 @@ const fileInput = document.getElementById('fileInput');
 const fileName = document.getElementById('fileName');
 const statusEl = document.getElementById('status');
 const btn = document.getElementById('actionBtn');
+const resultBox = document.getElementById('result');
+const roleSeg = document.getElementById('roleSeg');
+const dedupeMinEl = document.getElementById('dedupeMin');
+const chunkSizeEl = document.getElementById('chunkSize');
+
 let picked = null;
+let roleMode = 'all';
+let cache = null;          // { file, rows, adapter, rawLen }
+let lastChunks = null;
+let timer = 0;
 
 drop.addEventListener('click', () => fileInput.click());
 drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('over'); });
@@ -412,11 +534,32 @@ drop.addEventListener('drop', e => {
 });
 fileInput.addEventListener('change', () => { if (fileInput.files.length) take(fileInput.files[0]); });
 
+roleSeg.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  roleMode = b.dataset.v;
+  [...roleSeg.children].forEach(x => x.classList.toggle('on', x === b));
+  schedule();
+});
+
+['removeThink', 'removeRepeat', 'keepTime'].forEach(id => {
+  document.getElementById(id).addEventListener('change', schedule);
+});
+chunkSizeEl.addEventListener('input', schedule);
+dedupeMinEl.addEventListener('input', schedule);
+
 function take(f){
   picked = f;
+  cache = null;
   fileName.style.display = 'block';
   fileName.textContent = f.name + '  ·  ' + (f.size / 1024).toFixed(1) + ' KB';
   statusEl.textContent = 'READY';
+  schedule(60);
+}
+
+function schedule(ms){
+  clearTimeout(timer);
+  timer = setTimeout(() => { analyze(); }, ms === undefined ? 220 : ms);
 }
 
 function readText(file){
@@ -449,47 +592,111 @@ function buildRows(data, raw){
   throw err;
 }
 
-async function processFile(){
-  if (!picked) { statusEl.textContent = '先选一个文件'; return; }
+async function load(){
+  if (!picked) throw new Error('先选一个文件');
+  if (cache && cache.file === picked) return cache;
 
-  const rawSize = parseInt(document.getElementById('chunkSize').value, 10);
-  const size = Math.min(20000, Math.max(200, isNaN(rawSize) ? 3000 : rawSize));
-  document.getElementById('chunkSize').value = size;
+  const text = await readText(picked);
+  let data = text;
+  const isJson = /\.json$/i.test(picked.name) || /^\s*[\[{]/.test(text);
+  if (isJson) {
+    try { data = JSON.parse(text); }
+    catch (e) { throw new Error('JSON 解析失败：' + e.message); }
+  }
+  const { name, rows } = buildRows(data, text);
+  cache = { file: picked, rows, adapter: name, rawLen: text.length };
+  return cache;
+}
 
-  const opts = {
+function currentOpts(){
+  const size = Math.min(20000, Math.max(200, parseInt(chunkSizeEl.value, 10) || 3000));
+  const min = Math.min(500, Math.max(10, parseInt(dedupeMinEl.value, 10) || 20));
+  return {
+    size, min,
     dropThink: document.getElementById('removeThink').checked,
     dedupe: document.getElementById('removeRepeat').checked,
-    keepTime: document.getElementById('keepTime').checked
+    keepTime: document.getElementById('keepTime').checked,
+    role: roleMode
   };
+}
+
+function fmtNum(n){
+  return n >= 10000 ? (n / 10000).toFixed(1) + ' 万' : String(n);
+}
+
+async function analyze(){
+  if (!picked) return;
+  const opts = currentOpts();
+  chunkSizeEl.value = opts.size;
+  dedupeMinEl.value = opts.min;
 
   btn.disabled = true;
   try {
-    statusEl.textContent = '正在读取…';
-    const text = await readText(picked);
+    const c = await load();
+    const filtered = c.rows.filter(r => r.title || r.think || !r.role ||
+      opts.role === 'all' || (opts.role === 'me' ? r.role === ROLE_USER : r.role === ROLE_AI));
 
-    let data = text;
-    const isJson = /\.json$/i.test(picked.name) || /^\s*[\[{]/.test(text);
-    if (isJson) {
-      statusEl.textContent = '正在解析 JSON…';
-      try { data = JSON.parse(text); }
-      catch (e) { throw new Error('JSON 解析失败：' + e.message); }
+    let rows = filtered, removedChars = 0, removedParas = 0;
+    if (opts.dedupe) {
+      const d = dedupeRows(rows, opts.min);
+      rows = d.rows; removedChars = d.removedChars; removedParas = d.removedParas;
     }
 
-    statusEl.textContent = '正在识别格式…';
-    const { name, rows } = buildRows(data, text);
+    let meChars = 0, aiChars = 0, thinkChars = 0;
+    rows.forEach(r => {
+      if (!r.text) return;
+      if (r.think) { if (opts.dropThink) thinkChars += r.text.length; return; }
+      if (r.role === ROLE_USER) meChars += r.text.length;
+      else if (r.role === ROLE_AI) aiChars += r.text.length;
+      else meChars += r.text.length;   // 纯文本没有角色，算进「我」这一栏
+    });
 
-    statusEl.textContent = `识别为「${name}」，正在整理…`;
-    let lines = render(rows, opts);
-    if (opts.dedupe) lines = dedupe(lines);
+    const blocks = buildBlocks(rows, opts);
+    const chunks = chunkBlocks(blocks, opts.size);
+    const total = chunks.reduce((s, x) => s + x.length, 0);
 
-    const total = lines.join('\n').length;
-    if (total === 0) throw new Error('解析成功，但没取到任何正文（可能全是思考过程，把勾去掉试试）');
+    lastChunks = chunks;
 
-    statusEl.textContent = '正在分块打包…';
-    const chunks = chunkLines(lines, size);
+    document.getElementById('rAdapter').textContent = c.adapter;
+    document.getElementById('rCount').textContent = `认出 ${rows.length} 段 · 源 ${(c.rawLen / 1024).toFixed(0)} KB`;
+    document.getElementById('sMe').textContent = fmtNum(meChars);
+    document.getElementById('sAi').textContent = fmtNum(aiChars);
+    document.getElementById('sThink').textContent = fmtNum(thinkChars);
+    document.getElementById('sDup').textContent = fmtNum(removedChars);
+    document.getElementById('sThinkBox').classList.toggle('warn', thinkChars > 0);
+    document.getElementById('sDupBox').classList.toggle('warn', removedChars > 0);
+
+    const snip = chunks[0] || '';
+    document.getElementById('rSnippet').textContent = snip.slice(0, 300) + (snip.length > 300 ? '\n…' : '') || '（没有正文）';
+
+    const parts = [`将切 ${chunks.length} 块 · 正文 ${total} 字 · 每块上限 ${opts.size}`];
+    if (opts.dedupe && removedParas) parts.push(`去重删掉 ${removedParas} 段`);
+    if (opts.role !== 'all') parts.push(opts.role === 'me' ? '只留我说的' : '只留 AI 说的');
+    if (c.adapter === '纯文本' && opts.role !== 'all') parts.push('纯文本没有角色，筛选没生效');
+    document.getElementById('rFoot').textContent = parts.join(' · ');
+
+    resultBox.classList.add('on');
+    statusEl.textContent = total ? '试算完成，可以导出' : '没有正文，换个文件或调整选项';
+    btn.disabled = !total;
+  } catch (err) {
+    resultBox.classList.remove('on');
+    lastChunks = null;
+    btn.disabled = true;
+    statusEl.textContent = '失败：' + (err && err.message ? err.message : '未知错误');
+  }
+}
+
+async function exportZip(){
+  if (!lastChunks || !lastChunks.length) { await analyze(); }
+  if (!lastChunks || !lastChunks.length) return;
+
+  btn.disabled = true;
+  try {
+    statusEl.textContent = '正在打包…';
     const zip = new JSZip();
-    chunks.forEach((c, i) => {
-      zip.file(`纯净对话_${String(i + 1).padStart(3, '0')}.txt`, c);
+    lastChunks.forEach((c, i) => {
+      const head = `# 第 ${i + 1} / ${lastChunks.length} 块\n\n`;
+      zip.file(`纯净对话_${String(i + 1).padStart(3, '0')}.txt`, head + c);
     });
 
     const blob = await zip.generateAsync(
@@ -498,7 +705,7 @@ async function processFile(){
     );
 
     saveAs(blob, '对话记录_纯净版打包.zip');
-    statusEl.textContent = `DONE · ${name} · ${chunks.length} 块 · ${total} 字`;
+    statusEl.textContent = `DONE · ${lastChunks.length} 块 · 已下载`;
   } catch (err) {
     statusEl.textContent = '失败：' + (err && err.message ? err.message : '未知错误');
   } finally {
@@ -506,8 +713,12 @@ async function processFile(){
   }
 }
 
-btn.addEventListener('click', processFile);
-</script>
+btn.addEventListener('click', exportZip);
+
+/* 版本号只认电脑端 /__api/info，页面不再写死 */
+fetch('/__api/info').then(r => r.json()).then(d => {
+  if (d && d.version) document.getElementById('verChip').textContent = 'v' + d.version;
+}).catch(() => {});</script>
 <script src="about.js"></script>
 </body>
 </html>
