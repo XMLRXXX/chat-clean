@@ -2,13 +2,13 @@
   "FixedFileInfo": {
     "FileVersion": {
       "Major": 1,
-      "Minor": 6,
+      "Minor": 8,
       "Patch": 0,
       "Build": 0
     },
     "ProductVersion": {
       "Major": 1,
-      "Minor": 6,
+      "Minor": 8,
       "Patch": 0,
       "Build": 0
     },
@@ -19,15 +19,15 @@
     "FileSubType": "0"
   },
   "StringFileInfo": {
-    "Comments": "对话 JSON 清洗工具",
+    "Comments": "对话 JSON 清洗工具（原生界面版）",
     "CompanyName": "TinyTools",
     "FileDescription": "ChatClean 对话清洗",
-    "FileVersion": "1.6.0",
+    "FileVersion": "1.8.0",
     "InternalName": "ChatClean",
     "LegalCopyright": "Copyright (C) 2026 TinyTools",
     "OriginalFilename": "ChatClean.exe",
     "ProductName": "ChatClean",
-    "ProductVersion": "1.6.0"
+    "ProductVersion": "1.8.0"
   },
   "VarFileInfo": {
     "Translation": {

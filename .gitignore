@@ -2,3 +2,5 @@
 *.exe
 /test
 *-test
+out/
+*.zip
