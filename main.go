@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 	"unsafe"
@@ -19,10 +20,12 @@ var version = "dev"
 var initialPath string
 
 const (
-	appTitle = "ChatClean 对话清洗"
-	appID    = "ChatClean"
-	wndClass = "ChatCleanNativeWnd"
-	timerID  = 1
+	appTitle     = "ChatClean 对话清洗"
+	appID        = "ChatClean"
+	wndClass     = "ChatCleanNativeWnd"
+	timerID      = 1
+	wmExportDone = 0x8001 // 后台 zip 写完，通知 UI 线程收尾
+	wmBeat       = 0x8002 // 看门狗心跳
 )
 
 var (
@@ -34,6 +37,11 @@ var (
 )
 
 func main() {
+	// 窗口的消息队列属于「创建它的那个系统线程」。Go 调度器会把 goroutine 换到别的线程上跑，
+	// 一旦主 goroutine 被挪走，GetMessage 就在一个空队列上永远阻塞——界面还在，但点什么都没反应，
+	// 标题变成「(未响应)」。这一行把消息循环焊死在主线程上，是这类卡死的根因。
+	runtime.LockOSThread()
+
 	for _, a := range os.Args[1:] {
 		switch a {
 		case "--version", "-v":
@@ -119,6 +127,9 @@ func run() {
 		}
 	}()
 	logf("run start v%s args=%v", version, os.Args)
+	rotateLog()
+	startLogWriter()
+	startSettingsWriter()
 	hInst, _, _ := pGetModuleHandleW.Call(0)
 	theApp = &app{}
 
@@ -165,7 +176,9 @@ func run() {
 	pUpdateWindow.Call(hwnd)
 
 	var m msgStruct
+	startWatchdog(hwnd)
 	for {
+		pumpBeat()
 		r, _, _ := pGetMessageW.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 		if int32(r) <= 0 {
 			break
@@ -210,7 +223,17 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		return 1
 	case wmGetMinMaxInfo:
 		mmi := (*minMaxInfo)(unsafe.Pointer(lParam))
-		mmi.PtMinTrackSize = point{a.s(880), a.s(680)}
+		minW, minH := a.s(880), a.s(680)
+		var wa rect // 高缩放下最小尺寸可能比屏幕还大，按工作区收一收
+		if ok, _, _ := pSystemParametersInfo.Call(0x0030, 0, uintptr(unsafe.Pointer(&wa)), 0); ok != 0 {
+			if lim := wa.w() - a.s(16); lim > a.s(560) && minW > lim {
+				minW = lim
+			}
+			if lim := wa.h() - a.s(16); lim > a.s(460) && minH > lim {
+				minH = lim
+			}
+		}
+		mmi.PtMinTrackSize = point{minW, minH}
 		return 0
 	case wmDpiChanged:
 		if a != nil {
@@ -235,8 +258,24 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 		id := int(wParam & 0xFFFF)
 		code := int((wParam >> 16) & 0xFFFF)
 		if a != nil {
+			// 点一下先记一笔，真卡死时 run.log 最后一行就是那个按钮
+			if code == 0 { // 只记真正的点击，编辑框的 EN_CHANGE 太吵
+				logAsync("click id=%d", id)
+			}
+			t0 := time.Now()
 			a.onCommand(id, code)
+			if d := time.Since(t0); d > 150*time.Millisecond {
+				logAsync("cmd id=%d slow %dms", id, d.Milliseconds())
+			}
 		}
+		return 0
+	case wmExportDone:
+		if a != nil {
+			a.finishExport()
+		}
+		return 0
+	case wmBeat: // 看门狗每秒塞一条，UI 线程能处理说明还活着
+		pumpBeat()
 		return 0
 	case 0x0113: // WM_TIMER
 		pKillTimer.Call(hwnd, timerRecompute)

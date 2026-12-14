@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unsafe"
@@ -89,6 +90,12 @@ const (
 )
 
 const timerRecompute = 1
+
+// 界面是按 100% 缩放画在 1000x780 的逻辑画布上的
+const (
+	designW = 1000
+	designH = 780
+)
 
 type settings struct {
 	SaveMode    string `json:"saveMode"`
@@ -203,6 +210,12 @@ type app struct {
 	timeOn   bool
 	statusCl uint32
 	lastOut  string
+
+	busy   bool // 后台正在写 zip，期间不再接受新的打包点击
+	modal  bool // 正开着系统对话框：挡住连点产生的第二个、第三个对话框
+	expMu  sync.Mutex
+	expOut string
+	expErr error
 }
 
 var theApp *app
@@ -249,6 +262,30 @@ func (a *app) fitWindow(lw, lh int32) {
 	pSetWindowPos.Call(a.hwnd, 0, 0, 0, uintptr(r.w()), uintptr(r.h()), 0x0002|0x0004)
 }
 
+// applyScale 算缩放，但先问一句屏幕放不放得下：
+// 150% 缩放下 1000x780 会变成 1500x1170，1080p 笔记本上底部按钮就被切到屏幕外，
+// 用户看不到「打包保存 ZIP」，会以为软件坏了。放不下就整体缩到刚好放得下。
+func (a *app) applyScale() {
+	base := float64(a.dpi) / 96.0 * float64(a.zoom) / 100.0
+	var wa rect
+	if okc, _, _ := pSystemParametersInfo.Call(0x0030, 0, uintptr(unsafe.Pointer(&wa)), 0); okc != 0 && wa.w() > 0 && wa.h() > 0 {
+		maxH := float64(wa.h()-44) / float64(designH)
+		maxW := float64(wa.w()-24) / float64(designW)
+		cap := maxH
+		if maxW < cap {
+			cap = maxW
+		}
+		if cap < 0.62 {
+			cap = 0.62
+		}
+		if base > cap {
+			logf("scale capped %.2f -> %.2f (workarea %dx%d)", base, cap, wa.w(), wa.h())
+			base = cap
+		}
+	}
+	a.scale = base
+}
+
 func (a *app) create() {
 	logf("create: hwnd=%x", a.hwnd)
 	pOleInitialize.Call(0)
@@ -259,7 +296,7 @@ func (a *app) create() {
 	}
 	a.dpi = uint32(v)
 	a.zoom = a.st.Zoom
-	a.scale = float64(a.dpi) / 96.0 * float64(a.zoom) / 100.0
+	a.applyScale()
 	logf("dpi=%d zoom=%d scale=%.2f", a.dpi, a.zoom, a.scale)
 
 	a.buildFonts()
@@ -1062,7 +1099,12 @@ func (a *app) onCommand(id, code int) {
 		a.commitSettings()
 		a.setPage(0)
 	case idDrop:
+		if a.modal {
+			return
+		}
+		a.modal = true
 		a.pickFile()
+		a.modal = false
 	case idRoleAll, idRoleMe, idRoleAi:
 		switch id {
 		case idRoleAll:
@@ -1105,7 +1147,13 @@ func (a *app) onCommand(id, code int) {
 		a.st.SaveMode = "last"
 		a.saveAndRepaint()
 	case idSPickDir:
-		if d := chooseFolder(a.hwnd, "选一个默认保存 ZIP 的文件夹"); d != "" {
+		if a.modal {
+			return
+		}
+		a.modal = true
+		d := chooseFolder(a.hwnd, "选一个默认保存 ZIP 的文件夹")
+		a.modal = false
+		if d != "" {
 			a.st.SaveDir = d
 			a.st.SaveMode = "fixed"
 			pSetWindowTextW.Call(a.ctl[idSDir], uintptr(unsafe.Pointer(utf16p(d))))
@@ -1163,7 +1211,7 @@ func (a *app) onCommand(id, code int) {
 }
 
 func (a *app) saveAndRepaint() {
-	saveSettings(a.st)
+	a.saveAsync() // 不在这里写盘：磁盘慢/杀软扫描会把窗口拖成 (未响应)
 	a.repaintAll()
 }
 
@@ -1179,14 +1227,13 @@ func (a *app) commitSettings() {
 	if n := atoiDefault(getText(a.ctl[idSDefMin]), a.st.DefMin); n >= 10 && n <= 500 {
 		a.st.DefMin = n
 	}
-	saveSettings(a.st)
+	a.saveAsync()
 }
 
 func (a *app) setZoom(z int) {
-	base := float64(a.dpi) / 96.0
 	a.st.Zoom = z
 	a.zoom = z
-	a.scale = base * float64(z) / 100.0
+	a.applyScale()
 	a.buildFonts()
 	a.buildBrushes()
 	for _, h := range a.ctl {
@@ -1200,7 +1247,7 @@ func (a *app) setZoom(z int) {
 
 func (a *app) onDpiChanged(wParam, lParam uintptr) {
 	a.dpi = uint32(wParam & 0xFFFF)
-	a.scale = float64(a.dpi) / 96.0 * float64(a.zoom) / 100.0
+	a.applyScale()
 	a.buildFonts()
 	a.buildBrushes()
 	a.applyLayout()
@@ -1327,6 +1374,10 @@ func (a *app) exportZip() {
 	if a.res == nil || len(a.res.Chunks) == 0 {
 		return
 	}
+	if a.busy {
+		a.setStatus("上一单还在写，等它写完再来", colWarn)
+		return
+	}
 	dir := ""
 	switch a.st.SaveMode {
 	case "fixed":
@@ -1343,14 +1394,38 @@ func (a *app) exportZip() {
 	if out == "" {
 		return
 	}
+	chunks := a.res.Chunks
+	a.busy = true
+	pEnableWindow.Call(a.ctl[idAction], 0)
+	pInvalidateRect.Call(a.ctl[idAction], 0, 1)
 	a.setStatus("正在打包…", colMuted)
-	if err := core.WriteZip(out, a.res.Chunks); err != nil {
+	go func() {
+		err := core.WriteZip(out, chunks)
+		a.expMu.Lock()
+		a.expOut, a.expErr = out, err
+		a.expMu.Unlock()
+		pPostMessageW.Call(a.hwnd, wmExportDone, 0, 0)
+	}()
+}
+
+// finishExport 在 UI 线程上收尾：后台写完以后由 wmExportDone 叫进来。
+func (a *app) finishExport() {
+	a.expMu.Lock()
+	out, err := a.expOut, a.expErr
+	a.expMu.Unlock()
+	a.busy = false
+	pEnableWindow.Call(a.ctl[idAction], 1)
+	pInvalidateRect.Call(a.ctl[idAction], 0, 1)
+	if err != nil {
+		a.lastOut = ""
+		pEnableWindow.Call(a.ctl[idOpen], 0)
+		pInvalidateRect.Call(a.ctl[idOpen], 0, 1)
 		a.setStatus("写文件失败："+err.Error(), colErr)
 		return
 	}
 	a.lastOut = out
 	a.st.LastDir = filepath.Dir(out)
-	saveSettings(a.st)
+	a.saveAsync()
 	pEnableWindow.Call(a.ctl[idOpen], 1)
 	pInvalidateRect.Call(a.ctl[idOpen], 0, 1)
 	a.setStatus(fmt.Sprintf("DONE · %d 块 · 已保存到 %s", len(a.res.Chunks), filepath.Base(out)), colOK)
@@ -1423,6 +1498,13 @@ func (a *app) restoreWindow() bool {
 		if maxW := wa.Right - wa.Left; maxW > 600 && w > maxW {
 			w = maxW
 		}
+		// 记住的尺寸可能比当前缩放需要的还小（换过缩放/显示器），放不下就按设计尺寸来
+		if need := a.s(designW) + a.s(16); w < need {
+			w = need
+		}
+		if need := a.s(designH) + a.s(48); h < need {
+			h = need
+		}
 		if x < wa.Left {
 			x = wa.Left
 		}
@@ -1454,6 +1536,13 @@ func (a *app) centerWindow() {
 	}
 	pGetWindowRect.Call(a.hwnd, uintptr(unsafe.Pointer(&wr)))
 	w, h := wr.w(), wr.h()
+	// 小屏/远程桌面里整窗放不下时先压一压，别让底部状态行跑到屏幕外面
+	if maxW := wa.w() - a.s(24); maxW > a.s(600) && w > maxW {
+		w = maxW
+	}
+	if maxH := wa.h() - a.s(24); maxH > a.s(500) && h > maxH {
+		h = maxH
+	}
 	x := wa.Left + (wa.w()-w)/2
 	y := wa.Top + (wa.h()-h)/2
 	if y < wa.Top {
@@ -1463,14 +1552,14 @@ func (a *app) centerWindow() {
 }
 
 func (a *app) saveWindow() {
-	if !a.st.RememberWin {
-		return
+	if a.st.RememberWin {
+		var r rect
+		pGetWindowRect.Call(a.hwnd, uintptr(unsafe.Pointer(&r)))
+		a.st.WinX, a.st.WinY = r.Left, r.Top
+		a.st.WinW, a.st.WinH = r.w(), r.h()
+		a.saveAsync()
 	}
-	var r rect
-	pGetWindowRect.Call(a.hwnd, uintptr(unsafe.Pointer(&r)))
-	a.st.WinX, a.st.WinY = r.Left, r.Top
-	a.st.WinW, a.st.WinH = r.w(), r.h()
-	saveSettings(a.st)
+	flushSettings() // 关窗口前必须真写完，否则改过的设置会丢
 }
 
 // ---------- 颜色回调 ----------
