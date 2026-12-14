@@ -101,7 +101,7 @@ func runNativeUI(url string) {
 			Title:  appTitle,
 			Width:  1440,
 			Height: 940,
-			IconId: 1,
+			IconId: 2,
 			Center: true,
 		},
 	})
