@@ -6,15 +6,13 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"time"
 )
 
 func logf(format string, a ...any) {}
 
-func runNativeUI(url string) {
-	fmt.Println("native ui:", url)
-	os.Exit(0)
-}
+func logPath() string { return filepath.Join(os.TempDir(), "TinyTools-"+appID+".log") }
 
 func messageBox(title, text string) {
 	fmt.Println(title + ": " + text)

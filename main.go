@@ -26,11 +26,13 @@ var lastHit atomic.Int64
 func main() {
 	runtime.LockOSThread()
 
-	// 子进程模式：只负责开窗口，服务在父进程里
-	if len(os.Args) >= 3 && os.Args[1] == "--native-ui" {
-		runNativeUI(os.Args[2])
-		return
-	}
+	logf("=== start, args=%v", os.Args)
+	defer func() {
+		if r := recover(); r != nil {
+			logf("main panic: %v", r)
+			fatal("启动失败，日志已写到：\n" + logPath())
+		}
+	}()
 
 	sub, err := fs.Sub(assets, "web")
 	if err != nil {

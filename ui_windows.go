@@ -7,17 +7,22 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
+	"golang.org/x/sys/windows/registry"
 )
 
 var (
 	u32         = syscall.NewLazyDLL("user32.dll")
 	pMessageBox = u32.NewProc("MessageBoxW")
+	ready       atomic.Bool
 )
+
+const wv2ClientGUID = `{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}`
 
 func messageBox(title, text string) {
 	t, _ := syscall.UTF16PtrFromString(title)
@@ -35,58 +40,87 @@ func dataDir() string {
 	return d
 }
 
+func logPath() string { return filepath.Join(dataDir(), "run.log") }
+
 func logf(format string, a ...any) {
-	f, err := os.OpenFile(filepath.Join(dataDir(), "run.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return
+	line := fmt.Sprintf("%s  %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, a...))
+	if f, err := os.OpenFile(logPath(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+		_, _ = f.WriteString(line)
+		_ = f.Close()
 	}
-	defer f.Close()
-	fmt.Fprintf(f, "%s  %s\n", time.Now().Format("2006-01-02 15:04:05"), fmt.Sprintf(format, a...))
+	if f, err := os.OpenFile(filepath.Join(os.TempDir(), "TinyTools-"+appID+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); err == nil {
+		_, _ = f.WriteString(line)
+		_ = f.Close()
+	}
+}
+
+// hasWebView2 先看注册表，没有运行时就不去碰 WebView2 的那套接口
+func hasWebView2() bool {
+	paths := []string{
+		`SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\` + wv2ClientGUID,
+		`SOFTWARE\Microsoft\EdgeUpdate\Clients\` + wv2ClientGUID,
+	}
+	for _, p := range paths {
+		for _, root := range []registry.Key{registry.LOCAL_MACHINE, registry.CURRENT_USER} {
+			k, err := registry.OpenKey(root, p, registry.QUERY_VALUE)
+			if err != nil {
+				continue
+			}
+			v, _, err := k.GetStringValue("pv")
+			_ = k.Close()
+			if err == nil && v != "" && v != "0.0.0.0" {
+				logf("webview2 runtime %s", v)
+				return true
+			}
+		}
+	}
+	logf("webview2 runtime not found in registry")
+	return false
 }
 
 func runUI(url string) {
 	logf("ui start, url=%s", url)
-	if launchNative(url) {
-		logf("ui end (native)")
+
+	// 兜底：十秒还没看到窗口，就用默认浏览器打开，别让人对着空气
+	go func() {
+		time.Sleep(10 * time.Second)
+		if ready.Load() {
+			return
+		}
+		logf("watchdog: window not ready in 10s, opening browser")
+		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+	}()
+
+	if hasWebView2() {
+		if runNative(url) {
+			logf("ui end (native)")
+			return
+		}
+		logf("native failed")
+	}
+
+	logf("trying chromium --app")
+	if runEdge(url) {
+		logf("ui end (edge)")
 		return
 	}
-	logf("native unavailable, fallback to chromium --app")
-	runEdge(url)
-	logf("ui end (edge)")
+
+	logf("opening default browser")
+	if err := exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start(); err != nil {
+		logf("default browser failed: %v", err)
+		messageBox(appTitle, "窗口起不来，浏览器也打不开。\n\n日志："+logPath())
+		return
+	}
+	ready.Store(true)
+	time.Sleep(120 * time.Second)
 }
 
-// launchNative 起一个子进程跑 WebView2 窗口。
-// WebView2 初始化失败时底层库会直接退出进程，所以必须放在子进程里，
-// 退出了还能兜底，不会像以前那样整个程序没了只剩一个报错页面。
-func launchNative(url string) bool {
-	self, err := os.Executable()
-	if err != nil {
-		return false
-	}
-	cmd := exec.Command(self, "--native-ui", url)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
-	start := time.Now()
-	if err := cmd.Start(); err != nil {
-		logf("native start failed: %v", err)
-		return false
-	}
-	err = cmd.Wait()
-	d := time.Since(start)
-	if err == nil {
-		logf("native closed normally after %v", d.Round(time.Second))
-		return true
-	}
-	logf("native exited after %v: %v", d.Round(time.Second), err)
-	// 用了很久才退出的，说明窗口是真打开了，别再补一个浏览器窗口
-	return d > 5*time.Second
-}
-
-// runNativeUI 在子进程里跑，正常关窗后返回
-func runNativeUI(url string) {
+// runNative 在本进程里开 WebView2 窗口；窗口没建起来返回 false
+func runNative(url string) (ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			logf("webview2 panic: %v", r)
-			os.Exit(3)
+			logf("native panic: %v", r)
+			ok = false
 		}
 	}()
 
@@ -106,13 +140,15 @@ func runNativeUI(url string) {
 		},
 	})
 	if w == nil {
-		logf("webview2 init failed")
-		os.Exit(2)
+		logf("webview2 init returned nil")
+		return false
 	}
+	ready.Store(true)
+	logf("window ok")
 	defer w.Destroy()
 	w.Navigate(url)
 	w.Run()
-	os.Exit(0)
+	return true
 }
 
 func findChromium() string {
@@ -134,14 +170,12 @@ func findChromium() string {
 	return ""
 }
 
-// runEdge 是兜底：用 Chromium 的 --app 模式开无地址栏窗口
-func runEdge(url string) {
+// runEdge 兜底：Chromium 的 --app 模式
+func runEdge(url string) bool {
 	exe := findChromium()
 	if exe == "" {
 		logf("no chromium found")
-		messageBox(appTitle, "没找到 WebView2，也没找到 Edge 或 Chrome。\n\n用浏览器打开这个地址一样能用：\n"+url)
-		time.Sleep(90 * time.Second)
-		return
+		return false
 	}
 	logf("launch %s", exe)
 
@@ -158,15 +192,14 @@ func runEdge(url string) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if err := cmd.Start(); err != nil {
 		logf("start failed: %v", err)
-		messageBox(appTitle, "浏览器没起来："+err.Error())
-		return
+		return false
 	}
+	ready.Store(true)
 	_ = cmd.Wait()
 	logf("browser process exited, idle-wait")
 
-	// Chromium 有时把地址转交给已有窗口后启动进程立刻退出，
-	// 这时还不能关服务，等页面彻底没请求了再退。
 	for idleFor() < 90*time.Second {
 		time.Sleep(3 * time.Second)
 	}
+	return true
 }
