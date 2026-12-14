@@ -156,14 +156,9 @@ func windowSize() (uint, uint) {
 func runUI(url string) {
 	logf("ui start, url=%s", url)
 
-	// 兜底：10 秒内页面一次都没被请求，说明窗口没真正渲染，交给默认浏览器
-	go func() {
-		time.Sleep(10 * time.Second)
-		if idleFor() >= 9*time.Second {
-			logf("no page request in 10s, opening default browser")
-			openDefault(url)
-		}
-	}()
+	// 别在这儿加"几秒没请求就开浏览器"的兜底：
+	// WebView2 第一次启动要建用户数据目录、冷启动常常超过 10 秒，
+	// 结果就是自家窗口起来了、同时又弹出个浏览器窗口。
 
 	ver, ok := webview2Info()
 	if !ok {
