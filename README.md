@@ -15,11 +15,11 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 
 > **1.9.1 修掉了「点一下按钮就未响应」**：根因是 Go 调度器把消息循环换到了别的线程，`GetMessage` 在一个空队列上永久阻塞。加了 `runtime.LockOSThread()`，并把写设置、写 zip 都挪到后台线程。
 > 1.9.0 打底：界面按旧网页版的观感重画（Win32 + GDI 自绘，不依赖 WebView2），新增「设置」页——ZIP 默认保存位置、默认参数、缩放、窗口记忆都在里面改，不用每次弹保存框。
-> 旧界面没有删，完整留在仓库 `legacy/` 目录，随时能编回来，见下面「回退到旧界面」。
+> 旧界面已挪到存档库 [XMLRXXX](https://github.com/XMLRXXX/XMLRXXX) 的 Releases 里，需要时直接下 exe。
 
 ## 两个版本，怎么选
 
-| | 新版 1.9.1（默认） | 旧版 1.6.0（legacy） |
+| | 新版 1.9.1（默认） | 旧版 1.6.0（存档） |
 |---|---|---|
 | 界面 | 本机原生窗口，深色自绘控件 | WebView2 网页外壳 |
 | 依赖 | 无，双击就跑 | 需要 WebView2 运行时（Win10 1903+ 多数自带） |
@@ -31,10 +31,10 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 
 两种方式，任选：
 
-1. 直接用 `ChatClean-legacy.exe`（Release 里一起发，或本地编 `go build ./legacy`）。两个 exe 可以放在同一个文件夹，互不影响，数据目录也是同一个。
+1. 从 [存档库](https://github.com/XMLRXXX/XMLRXXX/releases) 下 `ChatClean-legacy.exe`。两个 exe 可以放在同一个文件夹，互不影响，数据目录也是同一个。
 2. 想彻底回到旧版：仓库根目录执行 `git checkout v1.6.0`，然后按老办法 `go build`。
 
-**不需要改代码、不需要重装**。新版只是多了一套实现，旧实现原封不动在 `legacy/` 里。
+**不需要改代码、不需要重装**。
 
 ## 安装
 
@@ -267,35 +267,30 @@ ChatClean.exe --clean              清掉日志和缓存目录
 
 原生版（1.9.1）：
 
+Windows 上双击 `build.bat` 就出包，版本号从 `VERSION` 读。手动敲：
+
 ```bash
 # 需要 Go 1.21+，以及 goversioninfo（生成图标/清单/版本资源）
 go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@latest
-goversioninfo -64 -o rsrc_windows_amd64.syso -icon icon.ico -manifest app.manifest versioninfo.json
+goversioninfo -64 -o rsrc_windows_amd64.syso -icon build/icon.ico -manifest build/app.manifest build/versioninfo.json
 
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags "-H=windowsgui -X main.version=1.9.1" -o ChatClean.exe .
+  go build -trimpath -ldflags "-H=windowsgui -X main.version=$(cat VERSION)" -o ChatClean.exe .
 ```
 
-旧版（WebView2）：
-
-```bash
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
-  go build -trimpath -ldflags "-H=windowsgui -X main.version=1.6.0" -o ChatClean-legacy.exe ./legacy
-```
-
-Windows 上直接跑 `build.bat` 会一次编出两个。
+`rsrc_windows_amd64.syso` 要留在根目录——Go 只自动链接包目录下的 `.syso`。
 
 **不要加 `-s -w`**：剥掉符号表的 Go 程序容易被国产杀软按「代码混淆器」判掉，火绒实测会直接删文件。
 
 ## 结构
 
 ```
-core/        洗对话的全部逻辑（解析 / 过滤 / 去重 / 切块 / 打包），纯 Go，无界面依赖，有等价测试
-w32.go       user32/gdi32/comdlg32/shell32 的 syscall 封装 + GDI 绘制助手
-app.go       窗口状态、布局、绘制、交互、导入导出
 main.go      入口、窗口过程、单实例、命令行
-legacy/      旧版 WebView2 实现（原样保留，可单独编译）
+app.go       窗口状态、布局、绘制、交互、导入导出
 async.go     日志、设置落盘、打包线程、看门狗
+w32.go       user32/gdi32/comdlg32/shell32 的 syscall 封装 + GDI 绘制助手
+core/        洗对话的全部逻辑（解析 / 过滤 / 去重 / 切块 / 打包），纯 Go，无界面依赖
+build/       app.manifest、icon.ico、versioninfo.json
 docs/        截图
 ```
 
