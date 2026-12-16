@@ -13,6 +13,13 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 
 <img src="docs/screenshot.png" alt="主界面">
 
+## 组成与引用
+
+- **自身实现**：对话 JSON 清洗逻辑（解析 / 过滤 / 去重 / 切块 / 打包，都在 `core/`）、原生 Win32 + GDI 界面、设置与导出。
+- **引用的同系列代码**：无。不引用 FrameGrab / FrameToolbox / PhoneRemote 的代码，同系列仅 README 互链。
+- **历史实现**：1.6.0 及更早的 WebView2 网页外壳已归档到 XMLRXXX 存档库，不在本仓库；1.9.x 起为纯原生 Go 界面。
+- **第三方组件**：只用 Go 标准库，无第三方 Go 依赖、无内置外部程序。
+
 > **1.9.1 修掉了「点一下按钮就未响应」**：根因是 Go 调度器把消息循环换到了别的线程，`GetMessage` 在一个空队列上永久阻塞。加了 `runtime.LockOSThread()`，并把写设置、写 zip 都挪到后台线程。
 > 1.9.0 打底：界面按旧网页版的观感重画（Win32 + GDI 自绘，不依赖 WebView2），新增「设置」页——ZIP 默认保存位置、默认参数、缩放、窗口记忆都在里面改，不用每次弹保存框。
 > 旧界面已挪到存档库 [XMLRXXX](https://github.com/XMLRXXX/XMLRXXX) 的 Releases 里，需要时直接下 exe。
