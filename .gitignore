@@ -1,6 +1,10 @@
 .DS_Store
+Thumbs.db
 *.exe
+*.syso
 /test
 *-test
+
+# 编译产物
 out/
 *.zip

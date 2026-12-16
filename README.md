@@ -1,15 +1,20 @@
-# ChatClean 对话清洗
+<div align="center">
+  <img src="build/icon.png" width="112" alt="ChatClean 图标">
+  <h1>ChatClean 对话清洗</h1>
+  <p>把对话导出的 JSON 洗成干净的 txt：只留正文，去掉思考过程、系统提示和重复段，切块打包成 ZIP。</p>
+  <p>
+    <a href="https://github.com/XMLRXXX/chat-clean/releases/latest"><img src="https://img.shields.io/github/v/release/XMLRXXX/chat-clean?label=release" alt="release"></a>
+    <a href="https://github.com/XMLRXXX/chat-clean/releases"><img src="https://img.shields.io/github/downloads/XMLRXXX/chat-clean/total?label=downloads" alt="downloads"></a>
+    <img src="https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6" alt="platform">
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/XMLRXXX/chat-clean?label=license" alt="license"></a>
+    <img src="https://img.shields.io/badge/Go-1.23-00ADD8?logo=go&logoColor=white" alt="Go 1.23">
+  </p>
+  <p><a href="https://github.com/XMLRXXX/chat-clean/releases/latest/download/ChatClean.exe"><b>下载最新版 ChatClean.exe</b></a></p>
+</div>
 
-把对话导出的 JSON 洗成干净的 txt：只留正文，去掉思考过程、系统提示和重复段，切块打包。
+> **TinyTools 系列**：[FrameToolbox 本地工具箱](https://github.com/XMLRXXX/frame-toolbox) · [FrameGrab 视频抽帧](https://github.com/XMLRXXX/frame-grab) · [ChatClean 对话清洗](https://github.com/XMLRXXX/chat-clean) · [PhoneRemote 手机遥控](https://github.com/XMLRXXX/phone-remote) · [旧版存档](https://github.com/XMLRXXX/XMLRXXX)
 
 Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
-
-[![release](https://img.shields.io/github/v/release/XMLRXXX/chat-clean?label=release)](https://github.com/XMLRXXX/chat-clean/releases/latest)
-[![downloads](https://img.shields.io/github/downloads/XMLRXXX/chat-clean/total?label=downloads)](https://github.com/XMLRXXX/chat-clean/releases)
-[![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6)](https://github.com/XMLRXXX/chat-clean/releases/latest)
-[![license](https://img.shields.io/github/license/XMLRXXX/chat-clean?label=license)](LICENSE)
-
-> 同系列：[FrameGrab 视频抽帧](https://github.com/XMLRXXX/frame-grab) · [PhoneRemote 手机遥控](https://github.com/XMLRXXX/phone-remote)
 
 <img src="docs/screenshot.png" alt="主界面">
 
@@ -26,7 +31,7 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 
 ## 两个版本，怎么选
 
-| | 新版 1.9.1（默认） | 旧版 1.6.0（存档） |
+| | 新版 1.9.2（默认） | 旧版 1.6.0（存档） |
 |---|---|---|
 | 界面 | 本机原生窗口，深色自绘控件 | WebView2 网页外壳 |
 | 依赖 | 无，双击就跑 | 需要 WebView2 运行时（Win10 1903+ 多数自带） |
@@ -310,6 +315,10 @@ go test ./core
 ## 更新日志
 
 每个版本改了什么见 [CHANGELOG.md](CHANGELOG.md)，历史版本与下载在 [Releases](https://github.com/XMLRXXX/chat-clean/releases)。
+
+## 参与贡献
+
+欢迎提 Issue 或 PR，提交前请看 [CONTRIBUTING.md](CONTRIBUTING.md)；遇到安全问题请按 [SECURITY.md](SECURITY.md) 私下反馈。
 
 ## License
 
