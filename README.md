@@ -13,18 +13,11 @@
   <p><a href="https://github.com/XMLRXXX/chat-clean/releases/latest/download/ChatClean.exe"><b>下载最新版 ChatClean.exe</b></a></p>
 </div>
 
-> **TinyTools 系列**：[MusicSorter 歌单整理](https://github.com/XMLRXXX/music-playlist-sorter) · [FrameToolbox 本地工具箱](https://github.com/XMLRXXX/frame-toolbox) · [FrameGrab 视频抽帧](https://github.com/XMLRXXX/frame-grab) · [ChatClean 对话清洗](https://github.com/XMLRXXX/chat-clean) · [PhoneRemote 手机遥控](https://github.com/XMLRXXX/phone-remote) · [旧版存档](https://github.com/XMLRXXX/XMLRXXX)
+> **TinyTools 系列**：[MusicSorter 歌单整理（桌面 / 安卓）](https://github.com/XMLRXXX/music-playlist-sorter) · [FrameToolbox 本地工具箱](https://github.com/XMLRXXX/frame-toolbox) · [FrameGrab 视频抽帧](https://github.com/XMLRXXX/frame-grab) · [ChatClean 对话清洗](https://github.com/XMLRXXX/chat-clean) · [PhoneRemote 手机遥控](https://github.com/XMLRXXX/phone-remote) · [旧版存档](https://github.com/XMLRXXX/XMLRXXX)
 
 Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 
 <img src="docs/screenshot.png" alt="主界面">
-
-## 组成与引用
-
-- **自身实现**：对话 JSON 清洗逻辑（解析 / 过滤 / 去重 / 切块 / 打包）、原生 Win32 + GDI 界面、设置与导出。
-- **引用的同系列代码**：无。不引用 FrameGrab / FrameToolbox / PhoneRemote 的代码，同系列仅 README 互链。
-- **历史实现**：1.6.0 及更早的 WebView2 网页外壳已归档到 XMLRXXX 存档库，不在本仓库；1.9.x 起为纯原生 Go 界面。
-- **第三方组件**：只用 Go 标准库，无第三方 Go 依赖、无内置外部程序。
 
 > **1.9.1 修掉了「点一下按钮就未响应」**：根因是 Go 调度器把消息循环换到了别的线程，`GetMessage` 在一个空队列上永久阻塞。加了 `runtime.LockOSThread()`，并把写设置、写 zip 都挪到后台线程。
 > 1.9.0 打底：界面按旧网页版的观感重画（Win32 + GDI 自绘，不依赖 WebView2），新增「设置」页——ZIP 默认保存位置、默认参数、缩放、窗口记忆都在里面改，不用每次弹保存框。
@@ -32,7 +25,7 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 
 ## 两个版本，怎么选
 
-| | 新版 1.9.3（默认） | 旧版 1.6.0（存档） |
+| | 新版 1.9.5（默认） | 旧版 1.6.0（存档） |
 |---|---|---|
 | 界面 | 本机原生窗口，深色自绘控件 | WebView2 网页外壳 |
 | 依赖 | 无，双击就跑 | 需要 WebView2 运行时（Win10 1903+ 多数自带） |
@@ -262,7 +255,7 @@ ChatClean.exe --clean              清掉日志和缓存目录
 
 ## 开发与构建
 
-自己编译、代码结构、测试与控件 ID 排查表整理在 [docs/DEV.md](docs/DEV.md)。
+自己编译、代码结构、组成与引用、测试与控件 ID 排查表整理在 [docs/DEV.md](docs/DEV.md)。
 
 ## 更新日志
 
