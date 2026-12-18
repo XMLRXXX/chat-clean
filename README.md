@@ -13,7 +13,7 @@
   <p><a href="https://github.com/XMLRXXX/chat-clean/releases/latest/download/ChatClean.exe"><b>下载最新版 ChatClean.exe</b></a></p>
 </div>
 
-> **TinyTools 系列**：[MusicSorter 歌单整理（桌面 / 安卓）](https://github.com/XMLRXXX/music-playlist-sorter) · [FrameToolbox 本地工具箱](https://github.com/XMLRXXX/frame-toolbox) · [FrameGrab 视频抽帧](https://github.com/XMLRXXX/frame-grab) · [ChatClean 对话清洗](https://github.com/XMLRXXX/chat-clean) · [PhoneRemote 手机遥控](https://github.com/XMLRXXX/phone-remote) · [旧版存档](https://github.com/XMLRXXX/XMLRXXX)
+> **TinyTools 系列**：[MusicSorter 歌单整理（桌面 / 安卓）](https://github.com/XMLRXXX/music-playlist-sorter) · [FrameToolbox 本地工具箱](https://github.com/XMLRXXX/frame-toolbox) · [FrameGrab 视频抽帧](https://github.com/XMLRXXX/frame-grab) · [ChatClean 对话清洗](https://github.com/XMLRXXX/chat-clean) · [PhoneRemote 手机遥控](https://github.com/XMLRXXX/phone-remote) · [旧版存档](https://github.com/XMLRXXX/tinytools-archive)
 
 Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 
@@ -21,7 +21,7 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 
 > **1.9.1 修掉了「点一下按钮就未响应」**：根因是 Go 调度器把消息循环换到了别的线程，`GetMessage` 在一个空队列上永久阻塞。加了 `runtime.LockOSThread()`，并把写设置、写 zip 都挪到后台线程。
 > 1.9.0 打底：界面按旧网页版的观感重画（Win32 + GDI 自绘，不依赖 WebView2），新增「设置」页——ZIP 默认保存位置、默认参数、缩放、窗口记忆都在里面改，不用每次弹保存框。
-> 旧界面已挪到存档库 [XMLRXXX](https://github.com/XMLRXXX/XMLRXXX) 的 Releases 里，需要时直接下 exe。
+> 旧界面已挪到存档库 [XMLRXXX](https://github.com/XMLRXXX/tinytools-archive) 的 Releases 里，需要时直接下 exe。
 
 ## 两个版本，怎么选
 
@@ -37,7 +37,7 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 
 两种方式，任选：
 
-1. 从 [存档库](https://github.com/XMLRXXX/XMLRXXX/releases) 下 `ChatClean-legacy.exe`。两个 exe 可以放在同一个文件夹，互不影响，数据目录也是同一个。
+1. 从 [存档库](https://github.com/XMLRXXX/tinytools-archive/releases) 下 `ChatClean-legacy.exe`。两个 exe 可以放在同一个文件夹，互不影响，数据目录也是同一个。
 2. 想彻底回到旧版：仓库根目录执行 `git checkout v1.6.0`，然后按老办法 `go build`。
 
 **不需要改代码、不需要重装**。
