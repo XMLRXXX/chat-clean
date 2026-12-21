@@ -222,8 +222,12 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	case wmEraseBkgnd:
 		return 1
 	case wmGetMinMaxInfo:
+		if a == nil || a.scale <= 0 {
+			r, _, _ := pDefWindowProcW.Call(hwnd, uintptr(msg), wParam, lParam)
+			return r
+		}
 		mmi := (*minMaxInfo)(unsafe.Pointer(lParam))
-		minW, minH := a.s(880), a.s(680)
+		minW, minH := a.designOuterSize()
 		var wa rect // 高缩放下最小尺寸可能比屏幕还大，按工作区收一收
 		if ok, _, _ := pSystemParametersInfo.Call(0x0030, 0, uintptr(unsafe.Pointer(&wa)), 0); ok != 0 {
 			if lim := wa.w() - a.s(16); lim > a.s(560) && minW > lim {

@@ -250,6 +250,15 @@ func (a *app) fitWindow(lw, lh int32) {
 	pSetWindowPos.Call(a.hwnd, 0, 0, 0, uintptr(r.w()), uintptr(r.h()), 0x0002|0x0004)
 }
 
+// designOuterSize 设计尺寸（客户区 1000×780）对应的完整外框尺寸。
+// 界面是固定像素布局：左栏按钮和设置页底部低于 780 逻辑高度就会裁切/重叠，
+// 所以最小窗口尺寸不能拍脑袋写 880×680，必须按设计客户区换算非客户区。
+func (a *app) designOuterSize() (int32, int32) {
+	r := rect{0, 0, a.s(designW), a.s(designH)}
+	pAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&r)), wsOverlappedWindow, 0, wsExAppWindow)
+	return r.w(), r.h()
+}
+
 // applyScale 算缩放，但先问一句屏幕放不放得下：
 // 150% 缩放下 1000x780 会变成 1500x1170，1080p 笔记本上底部按钮就被切到屏幕外，
 // 用户看不到「打包保存 ZIP」，会以为软件坏了。放不下就整体缩到刚好放得下。
@@ -293,8 +302,8 @@ func (a *app) create() {
 	a.buildBrushes()
 	a.createChildren()
 	restored := a.restoreWindow()
-	a.fitWindow(1000, 780)
 	if !restored {
+		a.fitWindow(1000, 780)
 		a.centerWindow()
 	}
 	pDragAcceptFiles.Call(a.hwnd, 1)
@@ -1558,12 +1567,13 @@ func (a *app) restoreWindow() bool {
 		if maxW := wa.Right - wa.Left; maxW > 600 && w > maxW {
 			w = maxW
 		}
-		// 记住的尺寸可能比当前缩放需要的还小（换过缩放/显示器），放不下就按设计尺寸来
-		if need := a.s(designW) + a.s(16); w < need {
-			w = need
+		// 记住的尺寸可能比当前缩放需要的还小（换过缩放/显示器），放不下就按设计外框来
+		needW, needH := a.designOuterSize()
+		if w < needW {
+			w = needW
 		}
-		if need := a.s(designH) + a.s(48); h < need {
-			h = need
+		if h < needH {
+			h = needH
 		}
 		if x < wa.Left {
 			x = wa.Left
