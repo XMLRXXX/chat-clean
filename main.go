@@ -64,6 +64,10 @@ func main() {
 		runExport(os.Args[2], os.Args[3])
 		return
 	}
+	if len(os.Args) >= 3 && os.Args[1] == "--shot" {
+		runShot(os.Args[2])
+		return
+	}
 
 	// 拖到 exe 上、或者「打开方式」传进来的文件，窗口起来就自动读
 	for _, a := range os.Args[1:] {
@@ -217,6 +221,11 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 	case wmPaint:
 		if a != nil {
 			a.paint()
+			return 0
+		}
+	case wmPrintClient:
+		if a != nil {
+			a.paintTo(uintptr(wParam))
 			return 0
 		}
 	case wmEraseBkgnd:

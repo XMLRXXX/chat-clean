@@ -206,6 +206,9 @@ type app struct {
 
 var theApp *app
 
+// shotMode 仅在 --shot 离屏截图时为 true：不恢复上次窗口大小，固定按 1000×780 设计尺寸渲染
+var shotMode bool
+
 func (a *app) s(v float64) int32 { return int32(v*a.scale + 0.5) }
 
 type mainGeo struct {
@@ -287,6 +290,13 @@ func (a *app) create() {
 	logf("create: hwnd=%x", a.hwnd)
 	pOleInitialize.Call(0)
 	a.st = loadSettings()
+	if shotMode {
+		if v := strings.TrimSpace(os.Getenv("CC_SHOT_THEME")); v == "light" || v == "dark" || v == "system" {
+			a.st.Theme = v
+		}
+		a.st.Zoom = 100
+		a.st.RememberWin = false
+	}
 	dark := applyThemeColors(a.st.Theme, systemPrefersLight())
 	setDarkTitleBar(a.hwnd, dark)
 	v, _, _ := pGetDpiForWindow.Call(a.hwnd)
@@ -301,10 +311,15 @@ func (a *app) create() {
 	a.buildFonts()
 	a.buildBrushes()
 	a.createChildren()
-	restored := a.restoreWindow()
+	restored := false
+	if !shotMode {
+		restored = a.restoreWindow()
+	}
 	if !restored {
 		a.fitWindow(1000, 780)
-		a.centerWindow()
+		if !shotMode {
+			a.centerWindow()
+		}
 	}
 	pDragAcceptFiles.Call(a.hwnd, 1)
 	a.setPage(0)
@@ -390,7 +405,6 @@ func (a *app) createChildren() {
 	mk(idHelpBtn, "BUTTON", "帮助", bsOwnerDraw|wsTabstop)
 	mk(idVerChip, "BUTTON", "v"+version, bsOwnerDraw|wsTabstop)
 
-	mk(idSBack, "BUTTON", "← 返回", bsOwnerDraw|wsTabstop)
 	mk(idSSaveAsk, "BUTTON", "每次问我", bsOwnerDraw|wsTabstop)
 	mk(idSSaveFixed, "BUTTON", "固定目录", bsOwnerDraw|wsTabstop)
 	mk(idSSaveLast, "BUTTON", "沿用上次", bsOwnerDraw|wsTabstop)
@@ -450,7 +464,7 @@ func (a *app) setPage(p int) {
 	a.page = p
 	mainIDs := []int{idDrop, idRoleAll, idRoleMe, idRoleAi, idChkThink, idChkDedupe, idChkTime,
 		idSize, idMin, idAction, idStatus, idPreview, idOpen, idHelpBtn, idVerChip}
-	setIDs := []int{idSBack, idSSaveAsk, idSSaveFixed, idSSaveLast, idSPickDir, idSDir, idSNameBase, idSAddDate,
+	setIDs := []int{idSSaveAsk, idSSaveFixed, idSSaveLast, idSPickDir, idSDir, idSNameBase, idSAddDate,
 		idSAutoOpen, idSOverwrite, idSDefAll, idSDefMe, idSDefAi, idSDefSize, idSDefMin, idSDefThink, idSDefDedupe,
 		idSDefTime, idSZoom100, idSZoom110, idSZoom125, idSRemember, idSReset, idSDone,
 		idSThemeSys, idSThemeLight, idSThemeDark}
@@ -696,6 +710,15 @@ func (a *app) paint() {
 	if hdc == 0 {
 		return
 	}
+	a.paintTo(hdc)
+	pEndPaint.Call(a.hwnd, uintptr(unsafe.Pointer(&ps)))
+}
+
+// paintTo 把整页自绘内容画到指定 HDC：正常 WM_PAINT 和截图用的 WM_PRINTCLIENT 共用
+func (a *app) paintTo(hdc uintptr) {
+	if hdc == 0 {
+		return
+	}
 	g := &gfx{hdc: hdc}
 	var cr rect
 	pGetClientRect.Call(a.hwnd, uintptr(unsafe.Pointer(&cr)))
@@ -712,7 +735,6 @@ func (a *app) paint() {
 	g.text("所有处理都在本机完成，文件不上传 · TinyTools",
 		rect{0, cr.Bottom - a.s(16), cr.Right, cr.Bottom - a.s(2)}, a.fontSmall, colFaint,
 		dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
-	pEndPaint.Call(a.hwnd, uintptr(unsafe.Pointer(&ps)))
 }
 
 func (a *app) drawBackdrop(g *gfx, cr rect) {

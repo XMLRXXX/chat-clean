@@ -31,12 +31,15 @@ var (
 	pSetWindowTextW     = user32.NewProc("SetWindowTextW")
 	pGetWindowTextW     = user32.NewProc("GetWindowTextW")
 	pGetClientRect      = user32.NewProc("GetClientRect")
+	pIsWindowVisible    = user32.NewProc("IsWindowVisible")
 	pMoveWindow         = user32.NewProc("MoveWindow")
 	pInvalidateRect     = user32.NewProc("InvalidateRect")
 	pBeginPaint         = user32.NewProc("BeginPaint")
 	pEndPaint           = user32.NewProc("EndPaint")
 	pGetDC              = user32.NewProc("GetDC")
 	pReleaseDC          = user32.NewProc("ReleaseDC")
+	pPrintWindow        = user32.NewProc("PrintWindow")
+	pPeekMessageW       = user32.NewProc("PeekMessageW")
 	pLoadCursorW        = user32.NewProc("LoadCursorW")
 	pLoadImageW         = user32.NewProc("LoadImageW")
 	pSetCursor          = user32.NewProc("SetCursor")
@@ -60,14 +63,19 @@ var (
 	pGetKeyState        = user32.NewProc("GetKeyState")
 	pSetBkColor         = gdi32.NewProc("SetBkColor")
 
-	pCreateFontW      = gdi32.NewProc("CreateFontW")
-	pSetBkMode        = gdi32.NewProc("SetBkMode")
-	pSetTextColor     = gdi32.NewProc("SetTextColor")
-	pCreateSolidBrush = gdi32.NewProc("CreateSolidBrush")
-	pCreatePen        = gdi32.NewProc("CreatePen")
-	pSelectObject     = gdi32.NewProc("SelectObject")
-	pDeleteObject     = gdi32.NewProc("DeleteObject")
-	pRoundRect        = gdi32.NewProc("RoundRect")
+	pCreateFontW            = gdi32.NewProc("CreateFontW")
+	pSetBkMode              = gdi32.NewProc("SetBkMode")
+	pSetTextColor           = gdi32.NewProc("SetTextColor")
+	pCreateSolidBrush       = gdi32.NewProc("CreateSolidBrush")
+	pCreatePen              = gdi32.NewProc("CreatePen")
+	pSelectObject           = gdi32.NewProc("SelectObject")
+	pDeleteObject           = gdi32.NewProc("DeleteObject")
+	pRoundRect              = gdi32.NewProc("RoundRect")
+	pCreateCompatibleDC     = gdi32.NewProc("CreateCompatibleDC")
+	pCreateCompatibleBitmap = gdi32.NewProc("CreateCompatibleBitmap")
+	pCreateDIBSection       = gdi32.NewProc("CreateDIBSection")
+	pDeleteDC               = gdi32.NewProc("DeleteDC")
+	pBitBlt                 = gdi32.NewProc("BitBlt")
 
 	pCommDlgExtendedError = comdlg32.NewProc("CommDlgExtendedError")
 	pGetOpenFileNameW     = comdlg32.NewProc("GetOpenFileNameW")
@@ -84,6 +92,7 @@ var (
 	pCoTaskMemFree        = ole32.NewProc("CoTaskMemFree")
 	pOleInitialize        = ole32.NewProc("OleInitialize")
 	pGetWindowRect        = user32.NewProc("GetWindowRect")
+	pClientToScreen       = user32.NewProc("ClientToScreen")
 	pGetTextExtentPoint   = gdi32.NewProc("GetTextExtentPoint32W")
 	pSystemParametersInfo = user32.NewProc("SystemParametersInfoW")
 	pCreateRoundRectRgn   = gdi32.NewProc("CreateRoundRectRgn")
@@ -133,6 +142,8 @@ const (
 	wmDestroy         = 0x0002
 	wmSize            = 0x0005
 	wmPaint           = 0x000F
+	wmPrint           = 0x0317
+	wmPrintClient     = 0x0318
 	wmClose           = 0x0010
 	wmQuit            = 0x0012
 	wmEraseBkgnd      = 0x0014

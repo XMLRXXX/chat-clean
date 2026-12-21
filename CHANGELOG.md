@@ -1,3 +1,13 @@
+# 2.0.2
+
+## 隐藏截图入口
+- 新增 `--shot out.png`：在屏幕外创建真实窗口，把整页自绘内容与可见子控件合成为 PNG（自绘按钮走 onDrawItem，原生 EDIT/STATIC 走 WM_PRINT 临时位图），不激活、不抢焦点。
+- 支持 `CC_SHOT_PAGE=main|settings|help`、`CC_SHOT_THEME=light|dark|system`、`CC_SHOT_FILE=对话文件`。
+- 不依赖 PrintWindow：避免 owner-draw 按钮在 WM_PRINT 转发下漏字，以及原生 STATIC 平移视口时在左上角留下文字残影。
+
+## 设置页残留控件修复
+- 移除设置页遗留的 10×10 隐藏返回按钮（`idSBack`）：它一直显示在客户区左上角，会把「返回」二字裁成残影；设置页返回统一用顶栏已切换为「← 返回」的按钮。
+
 # 2.0.1
 
 ## 最小窗口与窗口记忆修复
