@@ -21,11 +21,11 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 
 > **1.9.1 修掉了「点一下按钮就未响应」**：根因是 Go 调度器把消息循环换到了别的线程，`GetMessage` 在一个空队列上永久阻塞。加了 `runtime.LockOSThread()`，并把写设置、写 zip 都挪到后台线程。
 > 1.9.0 打底：界面按旧网页版的观感重画（Win32 + GDI 自绘，不依赖 WebView2），新增「设置」页——ZIP 默认保存位置、默认参数、缩放、窗口记忆都在里面改，不用每次弹保存框。
-> 旧界面已挪到存档库 [XMLRXXX](https://github.com/XMLRXXX/tinytools-archive) 的 Releases 里，需要时直接下 exe。
+> 旧界面已挪到存档库 [tinytools-archive](https://github.com/XMLRXXX/tinytools-archive) 的 Releases 里，需要时直接下 exe。
 
 ## 两个版本，怎么选
 
-| | 新版 1.9.5（默认） | 旧版 1.6.0（存档） |
+| | 新版 2.0.2（默认） | 旧版 1.6.0（存档） |
 |---|---|---|
 | 界面 | 本机原生窗口，深色自绘控件 | WebView2 网页外壳 |
 | 依赖 | 无，双击就跑 | 需要 WebView2 运行时（Win10 1903+ 多数自带） |
@@ -37,7 +37,7 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 
 两种方式，任选：
 
-1. 从 [存档库](https://github.com/XMLRXXX/tinytools-archive/releases) 下 `ChatClean-legacy.exe`。两个 exe 可以放在同一个文件夹，互不影响，数据目录也是同一个。
+1. 从 [存档库](https://github.com/XMLRXXX/tinytools-archive/releases/tag/archive-2026-12) 下载 `oldpkgs.zip`，解压得到 `ChatClean-legacy.exe`。两个 exe 可以放在同一个文件夹，互不影响，数据目录也是同一个。
 2. 想彻底回到旧版：仓库根目录执行 `git checkout v1.6.0`，然后按老办法 `go build`。
 
 **不需要改代码、不需要重装**。
@@ -57,7 +57,7 @@ Windows 单文件 exe，约 4.0MB，不装运行时、不联网、不上传。
 窗口 1000×780（逻辑像素，高分屏自动放大）。一页干完：左边选文件、调选项，右边看试算和预览。顶栏右边是「设置」「帮助」和版本号。
 
 ```
-┌─ ChatClean 对话清洗 ──────────────────────────────── [设置] [帮助] v1.9.1 ┐
+┌─ ChatClean 对话清洗 ──────────────────────────────── [设置] [帮助] v2.0.2 ┐
 │ ●对话JSON清洗    ● 离线运行                                              │
 ├──────────────────────────────┬───────────────────────────────────────────┤
 │ 把导出的对话洗成干净的 txt   │ 识别为 豆包            认出 20 段 · 源 11 KB│
