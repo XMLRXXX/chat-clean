@@ -17,32 +17,6 @@ import (
 	"tinytools/chat-clean/core"
 )
 
-// 配色照网页版那套（COLORREF 是 0x00BBGGRR，不是 RGB）
-const (
-	colBg      = 0x100A07 // #070a10
-	colSurface = 0x1F150F // #0f151f
-	colInset   = 0x19120C // #0c1219
-	colLine    = 0x36271D // #1d2736
-	colLine2   = 0x4A3324 // #24334a
-	colText    = 0xF8EEE7 // #e7eef8
-	colMuted   = 0xA28C7D // #7d8ca2
-	colMuted2  = 0xAD9682 // #8296ad
-	colFaint   = 0x705C4D // #4d5c70
-	colAccent  = 0x99D334 // #34d399
-	colAccent2 = 0x88940D // #0d9488
-	colAccentL = 0xC8F38F // #8ff3c8
-	colInk     = 0x192003 // #032019
-	colWarn    = 0x24BFFB // #fbbf24
-	colErr     = 0x7171F8 // #f87171
-	colOK      = 0x99D334 // #34d399
-	colGreen   = 0x5EC522 // #22c55e
-	colSegOn   = 0x2A3016 // 绿 14% 混在 #0c1219 上
-	colCyan    = 0xF8BD38 // #38bdf8
-	colTipBg   = 0x1E1A0B // #0b1a1e
-	colTipLine = 0x3C3216 // #16323c
-	colDropBg  = 0x160F0A // #0a0f16
-)
-
 const (
 	idDrop = 1001 + iota
 	idRoleAll
@@ -87,6 +61,10 @@ const (
 	idSDone
 
 	idHelpBack
+
+	idSThemeSys
+	idSThemeLight
+	idSThemeDark
 )
 
 const timerRecompute = 1
@@ -98,6 +76,7 @@ const (
 )
 
 type settings struct {
+	Theme       string `json:"theme"`
 	SaveMode    string `json:"saveMode"`
 	SaveDir     string `json:"saveDir"`
 	LastDir     string `json:"lastDir"`
@@ -121,6 +100,7 @@ type settings struct {
 
 func defaultSettings() settings {
 	return settings{
+		Theme:    "system",
 		SaveMode: "ask", NameBase: "对话记录_纯净版打包",
 		DefSize: 3000, DefMin: 20,
 		DefThink: true, DefDedupe: true,
@@ -145,6 +125,11 @@ func loadSettings() settings {
 	}
 	if s.NameBase == "" {
 		s.NameBase = "对话记录_纯净版打包"
+	}
+	switch s.Theme {
+	case "system", "light", "dark":
+	default:
+		s.Theme = "system"
 	}
 	switch s.SaveMode {
 	case "ask", "fixed", "last":
@@ -184,6 +169,7 @@ type app struct {
 	zoom  int
 
 	fontTitle uintptr
+	fontPage  uintptr
 	fontH1    uintptr
 	fontH2    uintptr
 	fontBody  uintptr
@@ -246,6 +232,8 @@ type setGeo struct {
 	nameEdit            rect
 	addDate             rect
 	autoOpen, overwrite rect
+	segTheme            rect
+	segThemeBtn         [3]rect
 	segZoom             rect
 	segZoomBtn          [3]rect
 	remember            rect
@@ -290,6 +278,8 @@ func (a *app) create() {
 	logf("create: hwnd=%x", a.hwnd)
 	pOleInitialize.Call(0)
 	a.st = loadSettings()
+	dark := applyThemeColors(a.st.Theme, systemPrefersLight())
+	setDarkTitleBar(a.hwnd, dark)
 	v, _, _ := pGetDpiForWindow.Call(a.hwnd)
 	if v == 0 {
 		v = 96
@@ -315,20 +305,21 @@ func (a *app) create() {
 }
 
 func (a *app) buildFonts() {
-	for _, h := range []uintptr{a.fontTitle, a.fontH1, a.fontH2, a.fontBody, a.fontSmall, a.fontNum, a.fontBtn, a.fontMono} {
+	for _, h := range []uintptr{a.fontTitle, a.fontPage, a.fontH1, a.fontH2, a.fontBody, a.fontSmall, a.fontNum, a.fontBtn, a.fontMono} {
 		if h != 0 {
 			pDeleteObject.Call(h)
 		}
 	}
 	face := "Microsoft YaHei UI"
-	a.fontTitle = createFontFace(float64(a.s(16)), 700, face)
-	a.fontH1 = createFontFace(float64(a.s(19)), 700, face)
-	a.fontH2 = createFontFace(float64(a.s(13.5)), 700, face)
-	a.fontBody = createFontFace(float64(a.s(13)), 400, face)
-	a.fontSmall = createFontFace(float64(a.s(11)), 400, face)
-	a.fontNum = createFontFace(float64(a.s(26)), 600, face)
-	a.fontBtn = createFontFace(float64(a.s(13.5)), 600, face)
-	a.fontMono = createFontFace(float64(a.s(12)), 400, "Consolas")
+	a.fontTitle = createFontFace(float64(a.s(17)), 700, face)
+	a.fontPage = createFontFace(float64(a.s(26)), 700, face)
+	a.fontH1 = createFontFace(float64(a.s(24)), 700, face)
+	a.fontH2 = createFontFace(float64(a.s(15)), 600, face)
+	a.fontBody = createFontFace(float64(a.s(14)), 400, face)
+	a.fontSmall = createFontFace(float64(a.s(12)), 400, face)
+	a.fontNum = createFontFace(float64(a.s(30)), 700, face)
+	a.fontBtn = createFontFace(float64(a.s(14)), 600, face)
+	a.fontMono = createFontFace(float64(a.s(13)), 400, "Consolas")
 }
 
 func createFontFace(px float64, weight int32, face string) uintptr {
@@ -352,7 +343,7 @@ func (a *app) buildBrushes() {
 	}
 	a.brBg = mk(colBg)
 	a.brPanel = mk(colSurface)
-	a.brEdit = mk(colInset)
+	a.brEdit = mk(colField)
 }
 
 // ---------- 控件 ----------
@@ -416,6 +407,9 @@ func (a *app) createChildren() {
 	mk(idSDone, "BUTTON", "完成", bsOwnerDraw|wsTabstop)
 
 	mk(idHelpBack, "BUTTON", "← 返回", bsOwnerDraw|wsTabstop)
+	mk(idSThemeSys, "BUTTON", "跟随系统", bsOwnerDraw|wsTabstop)
+	mk(idSThemeLight, "BUTTON", "浅色", bsOwnerDraw|wsTabstop)
+	mk(idSThemeDark, "BUTTON", "深色", bsOwnerDraw|wsTabstop)
 
 	a.roleIdx = a.st.DefRole
 	a.thinkOn = a.st.DefThink
@@ -449,7 +443,8 @@ func (a *app) setPage(p int) {
 		idSize, idMin, idAction, idStatus, idPreview, idOpen, idHelpBtn, idVerChip}
 	setIDs := []int{idSBack, idSSaveAsk, idSSaveFixed, idSSaveLast, idSPickDir, idSDir, idSNameBase, idSAddDate,
 		idSAutoOpen, idSOverwrite, idSDefAll, idSDefMe, idSDefAi, idSDefSize, idSDefMin, idSDefThink, idSDefDedupe,
-		idSDefTime, idSZoom100, idSZoom110, idSZoom125, idSRemember, idSReset, idSDone}
+		idSDefTime, idSZoom100, idSZoom110, idSZoom125, idSRemember, idSReset, idSDone,
+		idSThemeSys, idSThemeLight, idSThemeDark}
 	for _, id := range mainIDs {
 		a.show(id, p == 0)
 	}
@@ -489,7 +484,8 @@ func (a *app) refreshSettingsTexts() {
 func (a *app) repaintAll() {
 	for _, id := range []int{idRoleAll, idRoleMe, idRoleAi, idChkThink, idChkDedupe, idChkTime, idAction,
 		idSSaveAsk, idSSaveFixed, idSSaveLast, idSAddDate, idSAutoOpen, idSOverwrite, idSDefAll, idSDefMe, idSDefAi,
-		idSDefThink, idSDefDedupe, idSDefTime, idSZoom100, idSZoom110, idSZoom125, idSRemember, idGear, idHelpBtn, idVerChip} {
+		idSDefThink, idSDefDedupe, idSDefTime, idSZoom100, idSZoom110, idSZoom125, idSRemember, idGear, idHelpBtn, idVerChip,
+		idSThemeSys, idSThemeLight, idSThemeDark} {
 		if h := a.ctl[id]; h != 0 {
 			pInvalidateRect.Call(h, 0, 1)
 		}
@@ -560,6 +556,9 @@ func (a *app) applyLayout() {
 		for i, id := range []int{idSDefThink, idSDefDedupe, idSDefTime} {
 			put(id, g.defChk[i])
 		}
+		put(idSThemeSys, g.segThemeBtn[0])
+		put(idSThemeLight, g.segThemeBtn[1])
+		put(idSThemeDark, g.segThemeBtn[2])
 		put(idSReset, g.reset)
 		put(idSDone, g.done)
 	case 2:
@@ -654,12 +653,16 @@ func (a *app) setGeo(cr rect) setGeo {
 	g.autoOpen = rect{g.col1, T + a.s(330), g.col1 + colW, T + a.s(362)}
 	g.overwrite = rect{g.col1, T + a.s(366), g.col1 + colW, T + a.s(398)}
 
-	g.segZoom = rect{g.col1, T + a.s(464), g.col1 + colW, T + a.s(502)}
+	g.segTheme = rect{g.col1, T + a.s(456), g.col1 + colW, T + a.s(494)}
+	g.segThemeBtn[0] = rect{g.col1 + a.s(2), T + a.s(458), g.col1 + a.s(2) + segW, T + a.s(492)}
+	g.segThemeBtn[1] = rect{g.col1 + a.s(4) + segW, T + a.s(458), g.col1 + a.s(4) + 2*segW, T + a.s(492)}
+	g.segThemeBtn[2] = rect{g.col1 + a.s(6) + 2*segW, T + a.s(458), g.col1 + a.s(6) + 3*segW, T + a.s(492)}
+	g.segZoom = rect{g.col1, T + a.s(520), g.col1 + colW, T + a.s(558)}
 	zw := (colW - a.s(8)) / 3
-	g.segZoomBtn[0] = rect{g.col1 + a.s(2), T + a.s(466), g.col1 + a.s(2) + zw, T + a.s(500)}
-	g.segZoomBtn[1] = rect{g.col1 + a.s(4) + zw, T + a.s(466), g.col1 + a.s(4) + 2*zw, T + a.s(500)}
-	g.segZoomBtn[2] = rect{g.col1 + a.s(6) + 2*zw, T + a.s(466), g.col1 + a.s(6) + 3*zw, T + a.s(500)}
-	g.remember = rect{g.col1, T + a.s(512), g.col1 + colW, T + a.s(544)}
+	g.segZoomBtn[0] = rect{g.col1 + a.s(2), T + a.s(522), g.col1 + a.s(2) + zw, T + a.s(556)}
+	g.segZoomBtn[1] = rect{g.col1 + a.s(4) + zw, T + a.s(522), g.col1 + a.s(4) + 2*zw, T + a.s(556)}
+	g.segZoomBtn[2] = rect{g.col1 + a.s(6) + 2*zw, T + a.s(522), g.col1 + a.s(6) + 3*zw, T + a.s(556)}
+	g.remember = rect{g.col1, T + a.s(568), g.col1 + colW, T + a.s(600)}
 
 	g.segRole = rect{g.col2, T + a.s(112), g.col2 + colW, T + a.s(150)}
 	g.segRoleBtn[0] = rect{g.col2 + a.s(2), T + a.s(114), g.col2 + a.s(2) + segW, T + a.s(148)}
@@ -704,37 +707,31 @@ func (a *app) paint() {
 }
 
 func (a *app) drawBackdrop(g *gfx, cr rect) {
-	top := rgbHex(0x0b111b)
-	bot := rgbHex(0x070a10)
-	bands := 48
-	bh := cr.Bottom/int32(bands) + 1
-	for i := 0; i < bands; i++ {
-		t := float64(i) / float64(bands-1)
-		g.fillRect(rect{0, int32(i) * bh, cr.Right, int32(i+1) * bh}, lerpColor(top, bot, t))
-	}
+	g.fillRect(cr, colBg)
 }
 
 func (a *app) drawHeader(g *gfx, cr rect) {
 	hh := a.s(64)
 	markR := a.s(28)
-	mr := rect{a.s(22), (hh - markR) / 2, a.s(22) + markR, (hh + markR) / 2}
-	g.gradRoundRect(mr, a.s(8), colAccent, colCyan)
+	mr := rect{a.s(24), (hh - markR) / 2, a.s(24) + markR, (hh + markR) / 2}
+	// 平铺品牌蓝方块，不再用青绿渐变
+	g.roundRect(mr, a.s(8), colAccentFill, colAccentFill)
 	ix := mr.Left + a.s(8)
 	iy := mr.Top + a.s(8)
 	g.line(ix, iy, ix+a.s(12), iy, colInk, 2)
 	g.line(ix, iy+a.s(5), ix+a.s(12), iy+a.s(5), colInk, 2)
 	g.line(ix, iy+a.s(10), ix+a.s(8), iy+a.s(10), colInk, 2)
 
-	g.text("对话JSON清洗", rect{mr.Right + a.s(10), a.s(12), mr.Right + a.s(150), a.s(36)},
+	g.text("对话 JSON 清洗", rect{mr.Right + a.s(10), a.s(12), mr.Right + a.s(190), a.s(36)},
 		a.fontTitle, colText, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.text("C H A T C L E A N", rect{mr.Right + a.s(10), a.s(34), mr.Right + a.s(180), a.s(50)},
-		a.fontSmall, colFaint, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("CHATCLEAN", rect{mr.Right + a.s(10), a.s(35), mr.Right + a.s(190), a.s(51)},
+		a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 
 	px := mr.Right + a.s(170)
 	pillW := a.s(90)
 	if px+pillW < a.s(560) {
-		pr := rect{px, a.s(20), px + pillW, a.s(44)}
-		g.roundRect(pr, a.s(12), colSurface, colLine)
+		pr := rect{px, a.s(21), px + pillW, a.s(43)}
+		g.roundRect(pr, a.s(11), colSurface, colLine)
 		g.dot(pr.Left+a.s(13), (pr.Top+pr.Bottom)/2, a.s(3), colGreen)
 		g.text("离线运行", rect{pr.Left + a.s(21), pr.Top, pr.Right - a.s(6), pr.Bottom},
 			a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
@@ -754,16 +751,16 @@ func (a *app) paintMain(g *gfx, cr rect) {
 
 	fw := (lay.left.w() - a.s(48) - a.s(20)) / 2
 	g.text("每块字数", rect{cx, lay.sizeBox.Top - a.s(16), cx + fw, lay.sizeBox.Top}, a.fontSmall,
-		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+		colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	g.text("去重门槛（字）", rect{cx + fw + a.s(20), lay.sizeBox.Top - a.s(16), cx + fw*2 + a.s(20), lay.sizeBox.Top},
-		a.fontSmall, colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+		a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	g.text("保留谁说的", rect{cx, lay.seg.Top - a.s(20), cx + a.s(200), lay.seg.Top - a.s(2)}, a.fontSmall,
-		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+		colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 
-	g.roundRect(lay.sizeBox, a.s(9), colInset, colLine)
-	g.roundRect(lay.minBox, a.s(9), colInset, colLine)
-	g.roundRect(lay.seg, a.s(11), colInset, colLine)
-	g.roundRect(lay.preview, a.s(12), colInset, colLine)
+	g.roundRect(lay.sizeBox, a.s(10), colField, colLine)
+	g.roundRect(lay.minBox, a.s(10), colField, colLine)
+	g.roundRect(lay.seg, a.s(10), colInset, colLine)
+	g.roundRect(lay.preview, a.s(12), colField, colLine)
 
 	rx := lay.right.Left + a.s(22)
 	adapter, rows, kb := "—", 0, 0
@@ -773,7 +770,7 @@ func (a *app) paintMain(g *gfx, cr rect) {
 	aw := measureText(g.hdc, a.fontH2, adapter)
 	g.text("识别为", rect{rx, lay.head.Top, rx + a.s(50), lay.head.Bottom}, a.fontSmall, colMuted,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.text(adapter, rect{rx + a.s(50), lay.head.Top, rx + a.s(56) + aw, lay.head.Bottom}, a.fontH2, colAccentL,
+	g.text(adapter, rect{rx + a.s(50), lay.head.Top, rx + a.s(56) + aw, lay.head.Bottom}, a.fontH2, colAccent,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	g.text(fmt.Sprintf("认出 %d 段 · 源 %d KB", rows, kb), lay.head, a.fontSmall, colMuted,
 		dtRight|dtSingleLine|dtVCenter|dtNoPrefix)
@@ -786,7 +783,7 @@ func (a *app) paintMain(g *gfx, cr rect) {
 	}
 	for i := 0; i < 4; i++ {
 		r := lay.statTile[i]
-		g.roundRect(r, a.s(12), colInset, colLine)
+		g.roundRect(r, a.s(14), colInset, colInset)
 		c := uint32(colText)
 		if warn[i] {
 			c = colWarn
@@ -797,7 +794,7 @@ func (a *app) paintMain(g *gfx, cr rect) {
 			a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	}
 
-	g.text("看一段样例（第一块开头 300 字）", lay.sampleLab, a.fontSmall, colMuted2,
+	g.text("看一段样例（第一块开头 300 字）", lay.sampleLab, a.fontSmall, colMuted,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 
 	foot := "选完文件，右边自动试算"
@@ -811,67 +808,70 @@ func (a *app) paintSettings(g *gfx, cr rect) {
 	lay := a.setGeo(cr)
 	a.card(g, lay.card)
 	cx := lay.card.Left + a.s(24)
-	g.text("设置", rect{cx, a.s(92), cx + a.s(120), a.s(120)}, a.fontH1, colText,
+	g.text("设置", rect{cx, a.s(88), cx + a.s(110), a.s(124)}, a.fontPage, colText,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.text("改完立刻生效 · 存在 settings.json", rect{cx + a.s(78), a.s(96), cx + a.s(420), a.s(118)},
+	g.text("改完立刻生效 · 存在 settings.json", rect{cx + a.s(92), a.s(98), cx + a.s(460), a.s(118)},
 		a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 
 	group := func(x, y int32, title string) {
-		g.fillRect(rect{x, y + a.s(3), x + a.s(3), y + a.s(15)}, colAccent)
-		g.text(title, rect{x + a.s(9), y, x + a.s(300), y + a.s(19)}, a.fontH2, colText,
+		g.fillRect(rect{x, y + a.s(3), x + a.s(3), y + a.s(17)}, colAccentFill)
+		g.text(title, rect{x + a.s(11), y, x + a.s(300), y + a.s(21)}, a.fontH2, colText,
 			dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	}
 
 	y1 := lay.card.Top + a.s(56)
 	group(lay.col1, y1, "导出")
 	g.text("ZIP 保存位置", rect{lay.col1, lay.segSave.Top - a.s(18), lay.col1 + a.s(300), lay.segSave.Top},
-		a.fontSmall, colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.roundRect(lay.segSave, a.s(11), colInset, colLine)
+		a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.roundRect(lay.segSave, a.s(10), colInset, colLine)
 	g.text("目录", rect{lay.col1, lay.dirPath.Top - a.s(16), lay.col1 + a.s(200), lay.dirPath.Top}, a.fontSmall,
-		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+		colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	g.text("文件名（默认前缀）", rect{lay.col1, lay.nameEdit.Top - a.s(16), lay.col1 + a.s(300), lay.nameEdit.Top},
-		a.fontSmall, colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.roundRect(lay.nameEdit, a.s(9), colInset, colLine)
+		a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.roundRect(lay.nameEdit, a.s(10), colField, colLine)
 
-	y2 := lay.card.Top + a.s(424)
+	y2 := lay.card.Top + a.s(416)
 	group(lay.col1, y2, "界面")
+	g.text("外观（默认跟随系统）", rect{lay.col1, lay.segTheme.Top - a.s(18), lay.col1 + a.s(260), lay.segTheme.Top},
+		a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.roundRect(lay.segTheme, a.s(10), colInset, colLine)
 	g.text("缩放", rect{lay.col1, lay.segZoom.Top - a.s(18), lay.col1 + a.s(200), lay.segZoom.Top}, a.fontSmall,
-		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.roundRect(lay.segZoom, a.s(11), colInset, colLine)
+		colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.roundRect(lay.segZoom, a.s(10), colInset, colLine)
 
 	y3 := lay.card.Top + a.s(56)
 	group(lay.col2, y3, "默认参数")
 	g.text("默认档位", rect{lay.col2, lay.segRole.Top - a.s(18), lay.col2 + a.s(200), lay.segRole.Top}, a.fontSmall,
-		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.roundRect(lay.segRole, a.s(11), colInset, colLine)
+		colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.roundRect(lay.segRole, a.s(10), colInset, colLine)
 	g.text("每块字数", rect{lay.col2, lay.sizeEdit.Top - a.s(16), lay.col2 + a.s(200), lay.sizeEdit.Top}, a.fontSmall,
-		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+		colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	g.text("去重门槛（字）", rect{lay.minEdit.Left, lay.minEdit.Top - a.s(16), lay.minEdit.Left + a.s(220), lay.minEdit.Top},
-		a.fontSmall, colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.roundRect(lay.sizeEdit, a.s(9), colInset, colLine)
-	g.roundRect(lay.minEdit, a.s(9), colInset, colLine)
+		a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.roundRect(lay.sizeEdit, a.s(10), colField, colLine)
+	g.roundRect(lay.minEdit, a.s(10), colField, colLine)
 	g.text("默认勾选", rect{lay.col2, lay.defChk[0].Top - a.s(18), lay.col2 + a.s(200), lay.defChk[0].Top}, a.fontSmall,
-		colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+		colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 
 	ay := lay.card.Top + a.s(390)
 	group(lay.col2, ay, "关于")
-	g.text(fmt.Sprintf("版本 v%s · 原生界面 1.9", version), rect{lay.col2, ay + a.s(24), lay.col2 + a.s(430), ay + a.s(40)},
-		a.fontSmall, colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.text("配置 "+settingsPath(), rect{lay.col2, ay + a.s(42), lay.col2 + a.s(430), ay + a.s(58)}, a.fontSmall,
-		colFaint, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
-	g.text("日志 "+logPath(), rect{lay.col2, ay + a.s(58), lay.col2 + a.s(430), ay + a.s(74)}, a.fontSmall,
-		colFaint, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
+	g.text(fmt.Sprintf("版本 v%s · 原生界面 2.0", version), rect{lay.col2, ay + a.s(26), lay.col2 + a.s(430), ay + a.s(42)},
+		a.fontSmall, colMuted2, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
+	g.text("配置 "+settingsPath(), rect{lay.col2, ay + a.s(44), lay.col2 + a.s(430), ay + a.s(60)}, a.fontSmall,
+		colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
+	g.text("日志 "+logPath(), rect{lay.col2, ay + a.s(62), lay.col2 + a.s(430), ay + a.s(78)}, a.fontSmall,
+		colMuted, dtLeft|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
 }
 
 func (a *app) paintHelp(g *gfx, cr rect) {
-	pad := a.s(22)
+	pad := a.s(24)
 	card := rect{pad, a.s(80), cr.Right - pad, cr.Bottom - a.s(78)}
 	a.card(g, card)
 	x := card.Left + a.s(28)
-	y := card.Top + a.s(22)
-	g.text("怎么用", rect{x, y, x + a.s(300), y + a.s(26)}, a.fontH1, colText,
+	y := card.Top + a.s(20)
+	g.text("怎么用", rect{x, y, x + a.s(300), y + a.s(34)}, a.fontPage, colText,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	y += a.s(40)
+	y += a.s(46)
 
 	steps := [][2]string{
 		{"把对话导出的文件丢进来", "JSON / Markdown / 纯文本都认；点虚线框或者直接把文件拖进窗口"},
@@ -882,37 +882,37 @@ func (a *app) paintHelp(g *gfx, cr rect) {
 	}
 	for i, st := range steps {
 		cy := y + a.s(10)
-		g.circle(rect{x, cy - a.s(9), x + a.s(18), cy + a.s(9)}, colInset, colLine)
-		g.text(strconv.Itoa(i+1), rect{x, cy - a.s(9), x + a.s(18), cy + a.s(9)}, a.fontSmall, colAccentL,
+		g.circle(rect{x, cy - a.s(9), x + a.s(18), cy + a.s(9)}, colSegOn, colSegOn)
+		g.text(strconv.Itoa(i+1), rect{x, cy - a.s(9), x + a.s(18), cy + a.s(9)}, a.fontSmall, colAccent,
 			dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 		g.text(st[0], rect{x + a.s(28), y, x + a.s(560), y + a.s(20)}, a.fontBody, colText,
 			dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-		g.text(st[1], rect{x + a.s(28), y + a.s(20), card.Right - a.s(28), y + a.s(42)}, a.fontSmall, colMuted,
+		g.text(st[1], rect{x + a.s(28), y + a.s(21), card.Right - a.s(28), y + a.s(43)}, a.fontSmall, colMuted,
 			dtLeft|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
-		y += a.s(50)
+		y += a.s(52)
 	}
 
-	tip := rect{x, y + a.s(8), card.Right - a.s(28), y + a.s(120)}
-	g.roundRect(tip, a.s(12), colTipBg, colTipLine)
+	tip := rect{x, y + a.s(6), card.Right - a.s(28), y + a.s(122)}
+	g.roundRect(tip, a.s(12), colInset, colLine)
 	tx := tip.Left + a.s(14)
 	tw := tip.w() - a.s(28)
-	g.text("切块规则", rect{tx, tip.Top + a.s(10), tx + tw, tip.Top + a.s(26)}, a.fontSmall, colAccentL,
+	g.text("切块规则", rect{tx, tip.Top + a.s(10), tx + tw, tip.Top + a.s(27)}, a.fontH2, colAccent,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	g.text("优先在段落之间切；单段超过上限才退回句号切；``` 代码块整块搬走，超字数也不拆。",
-		rect{tx, tip.Top + a.s(28), tx + tw, tip.Top + a.s(46)}, a.fontSmall, colMuted2,
+		rect{tx, tip.Top + a.s(30), tx + tw, tip.Top + a.s(48)}, a.fontSmall, colMuted2,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	g.text("自动识别：豆包 / ChatGPT / Claude / 通用 {role, content} / Markdown / 纯文本。认不出来直接报错，不写空文件。",
-		rect{tx, tip.Top + a.s(46), tx + tw, tip.Top + a.s(64)}, a.fontSmall, colMuted2,
+		rect{tx, tip.Top + a.s(49), tx + tw, tip.Top + a.s(67)}, a.fontSmall, colMuted2,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 	g.text("键盘：Tab 换焦点，空格按下按钮或勾选，方向键滚动预览，Ctrl+A 全选。",
-		rect{tx, tip.Top + a.s(64), tx + tw, tip.Top + a.s(82)}, a.fontSmall, colMuted2,
+		rect{tx, tip.Top + a.s(68), tx + tw, tip.Top + a.s(86)}, a.fontSmall, colMuted2,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.text("设置在哪：右上角「设置」，可以改 ZIP 默认位置、默认参数、缩放和窗口记忆。",
-		rect{tx, tip.Top + a.s(82), tx + tw, tip.Top + a.s(100)}, a.fontSmall, colMuted2,
+	g.text("设置在哪：右上角「设置」，可以改外观、ZIP 默认位置、默认参数、缩放和窗口记忆。",
+		rect{tx, tip.Top + a.s(87), tx + tw, tip.Top + a.s(105)}, a.fontSmall, colMuted2,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 }
 
-func (a *app) card(g *gfx, r rect) { g.roundRect(r, a.s(18), colSurface, colLine) }
+func (a *app) card(g *gfx, r rect) { g.roundRect(r, a.s(16), colSurface, colLine) }
 
 // ---------- 自绘控件 ----------
 
@@ -920,9 +920,11 @@ func (a *app) onDrawItem(d *drawItemStruct) {
 	g := &gfx{hdc: d.HDC}
 	r := d.RcItem
 	text := a.dlgText(d.HwndItem)
+	pressed := d.ItemState&0x0001 != 0
+	hot := d.ItemState&0x0040 != 0
 	switch d.CtlID {
 	case idDrop:
-		a.drawDrop(g, r)
+		a.drawDrop(g, r, hot)
 	case idRoleAll, idRoleMe, idRoleAi:
 		sel := (d.CtlID == idRoleAll && a.roleIdx == 0) || (d.CtlID == idRoleMe && a.roleIdx == 1) ||
 			(d.CtlID == idRoleAi && a.roleIdx == 2)
@@ -937,30 +939,48 @@ func (a *app) onDrawItem(d *drawItemStruct) {
 		case idChkTime:
 			on, title, desc = a.timeOn, "保留时间戳", "导出里带时间的话，每条前面加一行时间"
 		}
-		a.drawOptRow(g, r, on, title, desc)
+		a.drawOptRow(g, r, on, title, desc, hot)
 	case idAction:
 		disabled := a.res == nil || len(a.res.Chunks) == 0
 		if disabled {
-			g.roundRect(r, a.s(12), rgbHex(0x161d28), colLine)
-			g.text(text, r, a.fontBtn, rgbHex(0x52627a), dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+			g.roundRect(r, a.s(10), colInset, colLine)
+			g.text(text, r, a.fontBtn, colFaint, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 		} else {
-			g.gradRoundRect(r, a.s(12), colAccent, colAccent2)
+			fill := uint32(colAccentFill)
+			if hot || pressed {
+				fill = colAccentHover
+			}
+			g.roundRect(r, a.s(10), fill, fill)
 			g.text(text, r, a.fontBtn, colInk, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 		}
 	case idOpen:
 		disabled := a.lastOut == ""
 		if disabled {
-			g.roundRect(r, a.s(9), colSurface, colLine)
+			g.roundRect(r, a.s(10), colSurface, colLine)
 			g.text(text, r, a.fontSmall, colFaint, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 		} else {
-			g.roundRect(r, a.s(9), colInset, colLine)
-			g.text(text, r, a.fontSmall, colMuted, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+			fill := uint32(colSurface)
+			if hot {
+				fill = colHover
+			}
+			if pressed {
+				fill = colActive
+			}
+			g.roundRect(r, a.s(10), fill, colLine)
+			g.text(text, r, a.fontSmall, colMuted2, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 		}
 	case idGear, idHelpBtn, idVerChip:
-		g.roundRect(r, a.s(13), colSurface, colLine)
+		fill := uint32(colSurface)
+		if hot {
+			fill = colHover
+		}
+		if pressed {
+			fill = colActive
+		}
+		g.roundRect(r, a.s(10), fill, colLine)
 		c := uint32(colMuted)
 		if d.CtlID == idVerChip {
-			c = colFaint
+			c = colMuted
 		}
 		g.text(text, r, a.fontSmall, c, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 	case idSSaveAsk, idSSaveFixed, idSSaveLast:
@@ -975,6 +995,10 @@ func (a *app) onDrawItem(d *drawItemStruct) {
 	case idSZoom100, idSZoom110, idSZoom125:
 		sel := (d.CtlID == idSZoom100 && a.st.Zoom == 100) || (d.CtlID == idSZoom110 && a.st.Zoom == 110) ||
 			(d.CtlID == idSZoom125 && a.st.Zoom == 125)
+		a.drawSegBtn(g, r, text, sel, d.ItemState)
+	case idSThemeSys, idSThemeLight, idSThemeDark:
+		sel := (d.CtlID == idSThemeSys && a.st.Theme == "system") || (d.CtlID == idSThemeLight && a.st.Theme == "light") ||
+			(d.CtlID == idSThemeDark && a.st.Theme == "dark")
 		a.drawSegBtn(g, r, text, sel, d.ItemState)
 	case idSAddDate:
 		a.drawChkLine(g, r, a.st.AddDate, text)
@@ -991,34 +1015,51 @@ func (a *app) onDrawItem(d *drawItemStruct) {
 	case idSDefTime:
 		a.drawChkLine(g, r, a.st.DefTime, "默认勾上「保留时间戳」")
 	case idSDone:
-		g.gradRoundRect(r, a.s(10), colAccent, colAccent2)
+		fill := uint32(colAccentFill)
+		if hot || pressed {
+			fill = colAccentHover
+		}
+		g.roundRect(r, a.s(10), fill, fill)
 		g.text(text, r, a.fontBtn, colInk, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 	case idSBack, idHelpBack, idSReset, idSPickDir:
-		g.roundRect(r, a.s(9), colInset, colLine)
-		g.text(text, r, a.fontSmall, colMuted, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
+		fill := uint32(colSurface)
+		if hot {
+			fill = colHover
+		}
+		if pressed {
+			fill = colActive
+		}
+		g.roundRect(r, a.s(10), fill, colLine)
+		g.text(text, r, a.fontSmall, colMuted2, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 	}
 }
 
-func (a *app) drawDrop(g *gfx, r rect) {
-	g.dashRoundRect(r, a.s(14), colDropBg, colLine2)
+func (a *app) drawDrop(g *gfx, r rect, hot bool) {
+	border := uint32(colLine2)
+	fill := uint32(colDropBg)
+	if hot {
+		border = colAccent
+		fill = colHover
+	}
+	g.dashRoundRect(r, a.s(14), fill, border)
 	icoSize := a.s(46)
-	ic := rect{r.Left + (r.w()-icoSize)/2, r.Top + a.s(18), 0, 0}
+	ic := rect{r.Left + (r.w()-icoSize)/2, r.Top + a.s(16), 0, 0}
 	ic.Right = ic.Left + icoSize
 	ic.Bottom = ic.Top + icoSize
-	g.roundRect(ic, a.s(13), colInset, colLine)
+	g.roundRect(ic, a.s(12), colSurface, colLine)
 	cx := (ic.Left + ic.Right) / 2
-	g.line(cx, ic.Top+a.s(29), cx, ic.Top+a.s(16), colAccent, 2)
+	g.line(cx, ic.Top+a.s(30), cx, ic.Top+a.s(16), colAccent, 2)
 	g.line(cx-a.s(5), ic.Top+a.s(21), cx, ic.Top+a.s(16), colAccent, 2)
 	g.line(cx+a.s(5), ic.Top+a.s(21), cx, ic.Top+a.s(16), colAccent, 2)
-	g.line(ic.Left+a.s(13), ic.Top+a.s(33), ic.Right-a.s(13), ic.Top+a.s(33), colAccent, 2)
+	g.line(ic.Left+a.s(13), ic.Top+a.s(34), ic.Right-a.s(13), ic.Top+a.s(34), colAccent, 2)
 
-	g.text("点击选择文件", rect{r.Left, ic.Bottom + a.s(8), r.Right, ic.Bottom + a.s(26)}, a.fontBtn, colText,
+	g.text("点击选择文件", rect{r.Left, ic.Bottom + a.s(7), r.Right, ic.Bottom + a.s(25)}, a.fontBtn, colText,
 		dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 	hint := "也可以直接把文件拖进来"
 	if a.path != "" {
 		hint = "换一个文件"
 	}
-	g.text(hint, rect{r.Left, ic.Bottom + a.s(26), r.Right, ic.Bottom + a.s(42)}, a.fontSmall, colMuted,
+	g.text(hint, rect{r.Left, ic.Bottom + a.s(25), r.Right, ic.Bottom + a.s(41)}, a.fontSmall, colMuted,
 		dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 	if a.path != "" {
 		fi, err := os.Stat(a.path)
@@ -1027,56 +1068,62 @@ func (a *app) drawDrop(g *gfx, r rect) {
 			size = fi.Size()
 		}
 		name := fmt.Sprintf("%s · %.1f KB", filepath.Base(a.path), float64(size)/1024)
-		g.text(name, rect{r.Left + a.s(14), r.Bottom - a.s(26), r.Right - a.s(14), r.Bottom - a.s(6)},
-			a.fontMono, colAccentL, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
+		g.text(name, rect{r.Left + a.s(14), r.Bottom - a.s(25), r.Right - a.s(14), r.Bottom - a.s(5)},
+			a.fontMono, colAccent, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
 	}
 }
 
 func (a *app) drawSegBtn(g *gfx, r rect, text string, sel bool, state uint32) {
 	if sel {
-		g.roundRect(r, a.s(8), colSegOn, colSegOn)
+		g.roundRect(r, a.s(8), colSegSel, colLine)
+	}
+	if state&0x0040 != 0 && !sel {
+		g.roundRect(r, a.s(8), colHover, colHover)
 	}
 	if state&0x0001 != 0 {
-		g.roundRect(r, a.s(8), rgbHex(0x140f08), rgbHex(0x140f08))
+		g.roundRect(r, a.s(8), colActive, colActive)
 	}
 	c := uint32(colMuted2)
 	if sel {
-		c = colAccentL
+		c = colAccent
 	}
 	g.text(text, r, a.fontBtn, c, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 }
 
-func (a *app) drawOptRow(g *gfx, r rect, on bool, title, desc string) {
-	g.roundRect(r, a.s(11), colInset, colLine)
-	box := a.s(17)
-	br := rect{r.Left + a.s(13), r.Top + (r.h()-box)/2, 0, 0}
+func (a *app) drawOptRow(g *gfx, r rect, on bool, title, desc string, hot bool) {
+	if hot {
+		g.roundRect(r, a.s(8), colHover, colHover)
+	}
+	box := a.s(18)
+	br := rect{r.Left + a.s(4), r.Top + (r.h()-box)/2, 0, 0}
 	br.Right = br.Left + box
 	br.Bottom = br.Top + box
 	if on {
-		g.roundRect(br, a.s(5), colAccent, colAccent)
+		g.roundRect(br, a.s(5), colAccentFill, colAccentFill)
 		g.text("✓", br, a.fontSmall, colInk, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 	} else {
-		g.roundRect(br, a.s(5), colInset, colLine2)
+		g.roundRect(br, a.s(5), colField, colLine2)
 	}
 	tx := br.Right + a.s(12)
-	g.text(title, rect{tx, r.Top + a.s(7), r.Right - a.s(12), r.Top + a.s(27)}, a.fontBody, colText,
+	g.text(title, rect{tx, r.Top + a.s(6), r.Right - a.s(8), r.Top + a.s(27)}, a.fontBody, colText,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
-	g.text(desc, rect{tx, r.Top + a.s(27), r.Right - a.s(12), r.Bottom - a.s(3)}, a.fontSmall, colMuted,
+	g.text(desc, rect{tx, r.Top + a.s(27), r.Right - a.s(8), r.Bottom - a.s(4)}, a.fontSmall, colMuted,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix|dtEndEllipsis)
+	g.line(r.Left, r.Bottom, r.Right, r.Bottom, colLine, 1)
 }
 
 func (a *app) drawChkLine(g *gfx, r rect, on bool, text string) {
-	box := a.s(17)
+	box := a.s(18)
 	br := rect{r.Left, r.Top + (r.h()-box)/2, 0, 0}
 	br.Right = br.Left + box
 	br.Bottom = br.Top + box
 	if on {
-		g.roundRect(br, a.s(5), colAccent, colAccent)
+		g.roundRect(br, a.s(5), colAccentFill, colAccentFill)
 		g.text("✓", br, a.fontSmall, colInk, dtCenter|dtSingleLine|dtVCenter|dtNoPrefix)
 	} else {
-		g.roundRect(br, a.s(5), colInset, colLine2)
+		g.roundRect(br, a.s(5), colField, colLine2)
 	}
-	g.text(text, rect{br.Right + a.s(10), r.Top, r.Right, r.Bottom}, a.fontBody, colMuted,
+	g.text(text, rect{br.Right + a.s(10), r.Top, r.Right, r.Bottom}, a.fontBody, colText,
 		dtLeft|dtSingleLine|dtVCenter|dtNoPrefix)
 }
 
@@ -1186,6 +1233,18 @@ func (a *app) onCommand(id, code int) {
 	case idSDefTime:
 		a.st.DefTime = !a.st.DefTime
 		a.saveAndRepaint()
+	case idSThemeSys:
+		a.st.Theme = "system"
+		a.saveAsync()
+		a.applyThemeRuntime(true)
+	case idSThemeLight:
+		a.st.Theme = "light"
+		a.saveAsync()
+		a.applyThemeRuntime(true)
+	case idSThemeDark:
+		a.st.Theme = "dark"
+		a.saveAsync()
+		a.applyThemeRuntime(true)
 	case idSZoom100:
 		a.setZoom(100)
 	case idSZoom110:
@@ -1202,6 +1261,7 @@ func (a *app) onCommand(id, code int) {
 		a.roleIdx = a.st.DefRole
 		a.thinkOn, a.dedupeOn, a.timeOn = a.st.DefThink, a.st.DefDedupe, a.st.DefTime
 		a.refreshSettingsTexts()
+		a.applyThemeRuntime(false)
 		a.setZoom(a.st.Zoom)
 	case idSDefSize, idSDefMin, idSNameBase:
 		if code == 0x0200 {
@@ -1567,7 +1627,7 @@ func (a *app) saveWindow() {
 func (a *app) onCtlColor(hdc, hwnd uintptr, isEdit bool) uintptr {
 	if isEdit {
 		pSetBkMode.Call(hdc, transparent)
-		pSetBkColor.Call(hdc, uintptr(colInset))
+		pSetBkColor.Call(hdc, uintptr(colField))
 		pSetTextColor.Call(hdc, uintptr(colText))
 		return a.brEdit
 	}

@@ -14,6 +14,8 @@ var (
 	kernel32 = syscall.NewLazyDLL("kernel32.dll")
 	comdlg32 = syscall.NewLazyDLL("comdlg32.dll")
 	ole32    = syscall.NewLazyDLL("ole32.dll")
+	dwmapi   = syscall.NewLazyDLL("dwmapi.dll")
+	advapi32 = syscall.NewLazyDLL("advapi32.dll")
 
 	pRegisterClassExW   = user32.NewProc("RegisterClassExW")
 	pCreateWindowExW    = user32.NewProc("CreateWindowExW")
@@ -86,6 +88,9 @@ var (
 	pSystemParametersInfo = user32.NewProc("SystemParametersInfoW")
 	pCreateRoundRectRgn   = gdi32.NewProc("CreateRoundRectRgn")
 	pSelectClipRgn        = gdi32.NewProc("SelectClipRgn")
+
+	pDwmSetWindowAttribute = dwmapi.NewProc("DwmSetWindowAttribute")
+	pRegGetValueW          = advapi32.NewProc("RegGetValueW")
 )
 
 const (
@@ -124,24 +129,29 @@ const (
 	dtNoPrefix    = 0x00000800
 	dtEndEllipsis = 0x00008000
 
-	wmCreate         = 0x0001
-	wmDestroy        = 0x0002
-	wmSize           = 0x0005
-	wmPaint          = 0x000F
-	wmClose          = 0x0010
-	wmQuit           = 0x0012
-	wmEraseBkgnd     = 0x0014
-	wmGetMinMaxInfo  = 0x0024
-	wmDrawItem       = 0x002B
-	wmSetFont        = 0x0030
-	wmCommand        = 0x0111
-	wmKeyDown        = 0x0100
-	wmCtlColorEdit   = 0x0133
-	wmCtlColorBtn    = 0x0135
-	wmCtlColorStatic = 0x0138
-	wmDropFiles      = 0x0233
-	wmDpiChanged     = 0x02E0
-	wmAppDone        = 0x8001
+	wmCreate          = 0x0001
+	wmDestroy         = 0x0002
+	wmSize            = 0x0005
+	wmPaint           = 0x000F
+	wmClose           = 0x0010
+	wmQuit            = 0x0012
+	wmEraseBkgnd      = 0x0014
+	wmGetMinMaxInfo   = 0x0024
+	wmDrawItem        = 0x002B
+	wmSetFont         = 0x0030
+	wmCommand         = 0x0111
+	wmKeyDown         = 0x0100
+	wmCtlColorEdit    = 0x0133
+	wmCtlColorBtn     = 0x0135
+	wmCtlColorStatic  = 0x0138
+	wmDropFiles       = 0x0233
+	wmDpiChanged      = 0x02E0
+	wmSettingChange   = 0x001A
+	wmDwmColorChanged = 0x0320
+	wmAppDone         = 0x8001
+
+	rrfRtRegDWORD   = 0x00000010
+	hkeyCurrentUser = 0x80000001
 
 	swShow    = 5
 	swHide    = 0
@@ -259,10 +269,6 @@ func utf16p(s string) *uint16 {
 		return nil
 	}
 	return p
-}
-
-func rgb(r, g, b byte) uint32 {
-	return uint32(r) | uint32(g)<<8 | uint32(b)<<16
 }
 
 func rgbHex(v uint32) uint32 {

@@ -240,6 +240,11 @@ func wndProc(hwnd uintptr, msg uint32, wParam, lParam uintptr) uintptr {
 			a.onDpiChanged(wParam, lParam)
 		}
 		return 0
+	case wmSettingChange, wmDwmColorChanged:
+		if a != nil && a.st.Theme == "system" && !a.modal {
+			a.applyThemeRuntime(true)
+		}
+		return 0
 	case wmCtlColorStatic:
 		if a != nil {
 			return a.onCtlColor(wParam, lParam, false)

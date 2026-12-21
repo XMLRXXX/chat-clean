@@ -4,7 +4,7 @@
 
 ## 自己编译
 
-原生版（1.9.1）：
+原生版（2.0.0）：
 
 Windows 上双击 `build.bat` 就出包，版本号从 `VERSION` 读。手动敲：
 
@@ -28,6 +28,8 @@ main.go      入口、窗口过程、单实例、命令行
 app.go       窗口状态、布局、绘制、交互、导入导出
 async.go     日志、设置落盘、打包线程、看门狗
 w32.go       user32/gdi32/comdlg32/shell32 的 syscall 封装 + GDI 绘制助手
+theme.go     浅/深色 token、颜色变量同步与主题解析（与 MusicSorter 2.7 同源）
+theme_windows.go 系统深浅色读取、DWM 标题栏同步与运行时换肤
 core/        洗对话的全部逻辑（解析 / 过滤 / 去重 / 切块 / 打包），纯 Go，无界面依赖
 build/       app.manifest、icon.ico、versioninfo.json
 docs/        截图
